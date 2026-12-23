@@ -1026,8 +1026,20 @@ async function retryFailedTask(taskId) {
   if (!taskId || startingTasks.has(taskId)) throw new Error('This task is already running.');
   startingTasks.add(taskId);
   try {
-    const task = (await appTasks()).find(item => item.id === taskId);
-    if (!task) throw new Error('Task not found.');
+    let task = (await appTasks()).find(item => item.id === taskId);
+    // Render Free instances may restart with an empty ephemeral filesystem.
+    // Recover the durable task snapshot from Google Sheets before declaring it missing.
+    if (!task) {
+      const ledgerTask = (await listTaskRecords()).find(item => String(item.id) === String(taskId));
+      if (ledgerTask && Array.isArray(ledgerTask.assignments) && Array.isArray(ledgerTask.specialistResults)) {
+        task = normalizeTaskLifecycle(ledgerTask);
+        await persist(task);
+      }
+    }
+    if (!task) throw new Error('Task not found in local storage or Google Sheets. The saved ledger row may not contain a recoverable task snapshot.');
+    if (!Array.isArray(task.assignments) || !task.assignments.length) {
+      throw new Error('This task history entry does not contain its approved assignments, so it cannot be retried. Create a new task after preserving the available results.');
+    }
     if (!['Partially completed', 'Failed'].includes(task.status) || (!task.specialistResults?.some(result => result.status === 'Failed') && task.finalReviewStatus !== 'Failed')) {
       throw new Error('This task has no failed specialist available for retry.');
     }

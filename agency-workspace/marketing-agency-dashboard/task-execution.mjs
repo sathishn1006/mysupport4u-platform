@@ -10,6 +10,24 @@ function cloneResult(result) {
   return { ...result };
 }
 
+function validateProjectManagerReport(output, task) {
+  const brief = String(task.description || '').toLowerCase();
+  const isCampaignPlan = /campaign|marketing/.test(brief) && /30[ -]day/.test(brief);
+  if (!isCampaignPlan) return { applicable: false, complete: true, missing: [] };
+  const text = String(output || '');
+  const required = [
+    ['Executive summary', /executive summary/i],
+    ['Key recommendations', /key recommendations/i],
+    ['Employee contribution review', /employee contribution|specialist contribution/i],
+    ['Prioritised 30-day implementation plan', /30[ -]day implementation plan|implementation plan/i],
+    ['Proposed advertising budget', /advertising budget|paid media budget/i],
+    ['KPIs and success indicators', /\bKPIs?\b|success indicators/i],
+    ['Risks, assumptions and verification', /risks|assumptions|verification/i]
+  ];
+  const missing = required.filter(([, pattern]) => !pattern.test(text)).map(([name]) => name);
+  return { applicable: true, complete: missing.length === 0, missing };
+}
+
 function deterministicTeamReport(task, assignments, results, consistencyFindings, reviewNote = '') {
   const sections = [
     '# Campaign delivery report',
@@ -226,9 +244,9 @@ async function executeTaskWorkflowRun({
           ? `- ${result.employeeName}: completed successfully.`
           : `- ${result.employeeName}: failed. ${result.error || 'No successful output was recorded.'}`)
       ];
-      const completion = validateSocialCalendarCompleteness(reviewed.output, task);
+      const managerReport = validateProjectManagerReport(reviewed.output, task);\n      const completion = validateSocialCalendarCompleteness(reviewed.output, task);
       const grounding = validateSocialContentGrounding(reviewed.output, task);
-      if ((completion.applicable && !completion.complete) || (grounding.applicable && !grounding.complete)) {
+      if ((completion.applicable && !completion.complete) || (grounding.applicable && !grounding.complete) || (managerReport.applicable && !managerReport.complete)) {
         const completionSection = [
           '',
           '## Completion check — not ready',
@@ -246,7 +264,7 @@ async function executeTaskWorkflowRun({
         task.finalReviewStatus = 'Failed';
         const errors = [
           ...(completion.applicable && !completion.complete ? [`Deliverable completeness check failed: ${completion.missing.join('; ')}`] : []),
-          ...(grounding.applicable && !grounding.complete ? [`Content grounding check failed: ${grounding.issues.join('; ')}`] : [])
+          ...(grounding.applicable && !grounding.complete ? [`Content grounding check failed: ${grounding.issues.join('; ')}`] : []),\n          ...(managerReport.applicable && !managerReport.complete ? [`Project Manager report missing: ${managerReport.missing.join('; ')}`] : [])
         ];
         task.finalReviewError = errors.join(' | ').slice(0, 3000);
       } else {

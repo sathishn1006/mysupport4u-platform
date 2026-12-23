@@ -111,9 +111,10 @@ export async function planTask({
   if (planningStatus === 'ready' && assignments.length > 1 && new Set(assignments.map(item => item.responsibility.toLowerCase())).size !== assignments.length) {
     throw new Error('Each specialist on a team must have a distinct responsibility.');
   }
-  if (planningStatus === 'ready' && !String(decision.teamReason || '').trim()) {
-    throw new Error('The Project Manager must explain the proposed employee or team.');
-  }
+  const teamReason = String(decision.teamReason || '').trim() ||
+    (assignments.length === 1
+      ? `${assignments[0].employee.name} is assigned because ${assignments[0].reason || assignments[0].responsibility}.`
+      : `This team combines complementary responsibilities: ${assignments.map(item => `${item.employee.name} for ${item.responsibility || item.reason}`).join('; ')}.`);
 
   return {
     status: planningStatus,
@@ -123,7 +124,7 @@ export async function planTask({
       ? decision.assumptions.map(item => String(item).trim()).filter(Boolean).slice(0, 10)
       : [],
     assignments,
-    teamReason: String(decision.teamReason || '').trim().slice(0, 1000)
+    teamReason: teamReason.slice(0, 1000)
   };
 }
 

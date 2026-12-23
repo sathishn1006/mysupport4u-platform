@@ -31,7 +31,8 @@ async function request(operation, task = null) {
           agentName: task.employeeName,
           taskPerformed: task.description,
           outputStatus: operation === 'create' ? 'Running' : task.executionStatus,
-          executionDetail: task.error || ''
+          executionDetail: task.error || '',
+          taskSnapshot: task
         } : {})
       })
     });
@@ -84,18 +85,17 @@ export async function listTaskRecords() {
   if (!Array.isArray(result.tasks)) throw new Error('Google Sheets returned an invalid task history.');
   health = { status: 'Connected', detail: `Task Ledger connected. ${result.tasks.length} saved task records are available.` };
   taskHistoryCache = { fetchedAt: Date.now(), tasks: result.tasks.map(task => ({
-    id: String(task.taskId || task.id || task.rowNumber),
-    employeeName: String(task.agentName || task.employeeName || 'AI employee'),
-    description: String(task.taskPerformed || task.description || 'Task recorded in Google Sheets'),
-    status: String(task.outputStatus || task.status || 'Recorded'),
-    executionStatus: String(task.outputStatus || task.status || 'Recorded'),
-    detail: String(task.executionDetail || task.detail || 'Saved in Google Sheets. Full AI response may not be available in the ledger.'),
-    output: '',
-    createdAt: String(task.timestamp || ''),
-    updatedAt: String(task.timestamp || ''),
+    ...task,
+    id: String(task.id || task.taskId || task.rowNumber),
+    employeeName: String(task.employeeName || task.agentName || 'AI employee'),
+    description: String(task.description || task.taskPerformed || 'Task recorded in Google Sheets'),
+    status: String(task.status || task.outputStatus || 'Recorded'),
+    executionStatus: String(task.executionStatus || task.outputStatus || task.status || 'Recorded'),
+    createdAt: String(task.createdAt || task.timestamp || ''),
+    updatedAt: String(task.updatedAt || task.timestamp || ''),
     sheetSyncStatus: 'synced',
     source: 'Google Sheets',
-    sheetRow: Number(task.rowNumber || 0)
+    sheetRow: Number(task.sheetRow || task.rowNumber || 0)
   })) };
   return taskHistoryCache.tasks;
 }

@@ -14,6 +14,43 @@ function settings() {
   return { url: parsed.toString(), secret };
 }
 
+function ledgerSnapshot(task) {
+  const snapshot = { ...task };
+  // Avoid storing duplicate copies of each employee's draft and final report.
+  delete snapshot.output;
+  snapshot.specialistResults = (task.specialistResults || []).map(result => {
+    const saved = { ...result };
+    delete saved.rawOutput;
+    return saved;
+  });
+
+  // Google Sheets cells have a 50,000-character limit. Keep the complete
+  // report and employee outputs whenever possible; if necessary, shorten
+  // the largest output fields evenly and mark the snapshot as compacted.
+  const maxChars = 44000;
+  let encoded = JSON.stringify(snapshot);
+  while (encoded.length > maxChars) {
+    const fields = [
+      ...(snapshot.specialistResults || []).map((result, index) => ({
+        get: () => result.output || '',
+        set: value => { snapshot.specialistResults[index].output = value; }
+      })),
+      {
+        get: () => snapshot.consolidatedOutput || '',
+        set: value => { snapshot.consolidatedOutput = value; }
+      }
+    ].filter(field => field.get().length > 500);
+    if (!fields.length) break;
+    const largest = fields.sort((a, b) => b.get().length - a.get().length)[0];
+    const current = largest.get();
+    largest.set(current.slice(0, Math.max(500, Math.floor(current.length * 0.8))) +
+      '\\n\\n[Output shortened in the Google Sheets ledger; see the task result for the available full text.]');
+    snapshot.ledgerOutputCompacted = true;
+    encoded = JSON.stringify(snapshot);
+  }
+  return snapshot;
+}
+
 async function request(operation, task = null) {
   const { url, secret } = settings();
   const controller = new AbortController();
@@ -32,7 +69,7 @@ async function request(operation, task = null) {
           taskPerformed: task.description,
           outputStatus: operation === 'create' ? 'Running' : task.executionStatus,
           executionDetail: task.error || '',
-          taskSnapshot: task
+          taskSnapshot: ledgerSnapshot(task)
         } : {})
       })
     });

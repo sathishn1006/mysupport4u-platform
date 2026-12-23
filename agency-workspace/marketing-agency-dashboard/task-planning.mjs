@@ -14,8 +14,19 @@ function parseJson(answer) {
   const cleaned = String(answer || '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
-  return JSON.parse(cleaned);
+    .replace(/\s*```$/, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    // Accept a valid JSON object wrapped in a short explanation.
+    const first = cleaned.indexOf('{');
+    const last = cleaned.lastIndexOf('}');
+    if (first >= 0 && last > first) {
+      return JSON.parse(cleaned.slice(first, last + 1));
+    }
+    throw new Error('The Project Manager response did not contain valid JSON.');
+  }
 }
 
 export async function planTask({

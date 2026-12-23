@@ -266,7 +266,8 @@ async function executeTaskWorkflowRun({
         task.finalReviewStatus = 'Failed';
         const errors = [
           ...(completion.applicable && !completion.complete ? [`Deliverable completeness check failed: ${completion.missing.join('; ')}`] : []),
-          ...(grounding.applicable && !grounding.complete ? [`Content grounding check failed: ${grounding.issues.join('; ')}`] : []),\n          ...(managerReport.applicable && !managerReport.complete ? [`Project Manager report missing: ${managerReport.missing.join('; ')}`] : [])
+          ...(grounding.applicable && !grounding.complete ? [`Content grounding check failed: ${grounding.issues.join('; ')}`] : []),
+          ...(managerReport.applicable && !managerReport.complete ? [`Project Manager report missing: ${managerReport.missing.join('; ')}`] : [])
         ];
         task.finalReviewError = errors.join(' | ').slice(0, 3000);
       } else {

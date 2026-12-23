@@ -244,7 +244,8 @@ async function executeTaskWorkflowRun({
           ? `- ${result.employeeName}: completed successfully.`
           : `- ${result.employeeName}: failed. ${result.error || 'No successful output was recorded.'}`)
       ];
-      const managerReport = validateProjectManagerReport(reviewed.output, task);\n      const completion = validateSocialCalendarCompleteness(reviewed.output, task);
+      const managerReport = validateProjectManagerReport(reviewed.output, task);
+      const completion = validateSocialCalendarCompleteness(reviewed.output, task);
       const grounding = validateSocialContentGrounding(reviewed.output, task);
       if ((completion.applicable && !completion.complete) || (grounding.applicable && !grounding.complete) || (managerReport.applicable && !managerReport.complete)) {
         const completionSection = [

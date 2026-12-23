@@ -35,6 +35,8 @@ export function isLoopbackRequest(request) {
 }
 
 export function dashboardRequestAuthorized(request, expectedPassword = process.env.DASHBOARD_PASSWORD) {
+  // Public mode is opt-in. Keep password protection as the default.
+  if (process.env.PUBLIC_ACCESS === 'true') return true;
   if (!expectedPassword) return isLoopbackRequest(request);
 
   const header = request?.headers?.authorization || '';

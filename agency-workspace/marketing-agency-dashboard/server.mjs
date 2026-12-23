@@ -39,6 +39,36 @@ const CLIENTS = join(DATA, 'client-profiles.json');
 const PORT = Number(process.env.PORT || process.env.AGENCY_DASHBOARD_PORT || 4173);
 const HOST = dashboardHost();
 
+// Public deployments need a hard in-process ceiling on AI usage. These limits
+// are intentionally global (rather than trusting client-supplied IP headers).
+// Render Free instances can restart, so use a paid persistent rate-limit store
+// before treating these limits as a billing-grade quota.
+const publicUsage = {
+  planning: [],
+  executions: []
+};
+
+function consumePublicLimit(bucket, { limit, windowMs, message }) {
+  const now = Date.now();
+  const recent = publicUsage[bucket].filter(timestamp => now - timestamp < windowMs);
+  publicUsage[bucket] = recent;
+  if (recent.length >= limit) {
+    const retryAfter = Math.max(1, Math.ceil((windowMs - (now - recent[0])) / 1000));
+    return { allowed: false, retryAfter, message };
+  }
+  recent.push(now);
+  return { allowed: true };
+}
+
+function publicUsageLimited(res, result) {
+  res.writeHead(429, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Retry-After': String(result.retryAfter),
+    'Cache-Control': 'no-store'
+  });
+  res.end(JSON.stringify({ error: result.message, retryAfter: result.retryAfter }));
+}
+
 const EMPLOYEE_SLUGS = [
   'ad-manager-employee',
   'chief-of-staff',
@@ -1131,6 +1161,14 @@ async function handle(req, res) {
     req.method === 'POST' &&
     ['/api/tasks/plan', '/api/tasks'].includes(url.pathname)
   ) {
+    if (process.env.PUBLIC_ACCESS === 'true') {
+      const limit = consumePublicLimit('planning', {
+        limit: 20,
+        windowMs: 60 * 60 * 1000,
+        message: 'Public task planning limit reached. Please try again later.'
+      });
+      if (!limit.allowed) return publicUsageLimited(res, limit);
+    }
     let input;
     try {
       input = await bodyJson(req);
@@ -1148,6 +1186,14 @@ async function handle(req, res) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/tasks/start') {
+    if (process.env.PUBLIC_ACCESS === 'true') {
+      const limit = consumePublicLimit('executions', {
+        limit: 3,
+        windowMs: 10 * 60 * 1000,
+        message: 'Public AI execution limit reached. Please wait before starting another task.'
+      });
+      if (!limit.allowed) return publicUsageLimited(res, limit);
+    }
     let input;
     try {
       input = await bodyJson(req);
@@ -1169,6 +1215,14 @@ async function handle(req, res) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/tasks/retry') {
+    if (process.env.PUBLIC_ACCESS === 'true') {
+      const limit = consumePublicLimit('executions', {
+        limit: 3,
+        windowMs: 10 * 60 * 1000,
+        message: 'Public AI execution limit reached. Please wait before retrying.'
+      });
+      if (!limit.allowed) return publicUsageLimited(res, limit);
+    }
     try {
       const input = await bodyJson(req);
       const task = await retryFailedTask(String(input.taskId || ''));

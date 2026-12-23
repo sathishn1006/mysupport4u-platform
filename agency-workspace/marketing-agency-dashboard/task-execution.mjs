@@ -38,7 +38,7 @@ function deterministicTeamReport(task, assignments, results, consistencyFindings
     '- Obtain approval before spending money, launching campaigns or contacting prospects.',
     '- Review each specialist contribution and confirm assumptions with the business owner.');
   if (reviewNote) sections.push('', '## Review disclosure', `- ${reviewNote}`);
-  return sections.join('\\n').slice(0, 30000);
+  return sections.join('\n').slice(0, 30000);
 }
 
 async function executeTaskWorkflowRun({
@@ -267,9 +267,9 @@ async function executeTaskWorkflowRun({
         `AI Project Manager review was unavailable (${reviewError}). This report was assembled deterministically from saved specialist outputs and requires human review.`);
       task.consolidatedOutput = fallback;
       task.output = fallback;
-      task.finalReviewStatus = 'Completed';
+      task.finalReviewStatus = 'Failed';
       task.finalReviewMode = 'deterministic_fallback';
-      task.finalReviewError = '';
+      task.finalReviewError = `Project Manager review unavailable: ${reviewError}`;
     }
   } else {
     task.finalReviewStatus = 'Skipped: no successful specialist output';

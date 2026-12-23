@@ -22,6 +22,7 @@ import {
 import { planTask, taskCanStart } from './task-planning.mjs';
 import { executeTaskWorkflow } from './task-execution.mjs';
 import { assertGroqRequestBudget, compactPromptText } from './groq-budget.mjs';
+import { createGroqRequestQueue, groqRetryDelayMs } from './groq-request-queue.mjs';
 import { generateSocialCalendar, isSocialCalendarTask, isSocialCalendarWorkflow } from './social-calendar-generation.mjs';
 import { dashboardHost, dashboardRequestAuthorized } from './security.mjs';
 import {
@@ -37,6 +38,8 @@ const TASKS = join(DATA, 'tasks.jsonl');
 const CLIENTS = join(DATA, 'client-profiles.json');
 
 const PORT = Number(process.env.PORT || process.env.AGENCY_DASHBOARD_PORT || 4173);
+// Share one serialized request queue across every task in this server process.
+const scheduleGroqRequest = createGroqRequestQueue();
 const HOST = dashboardHost();
 
 // Public deployments need a hard in-process ceiling on AI usage. These limits
@@ -573,34 +576,41 @@ async function callGroq({ system, prompt, maxTokens = 1200 }) {
   const timer = setTimeout(() => controller.abort(), 90000);
 
   try {
-    const response = await fetch(
-      'https://api.groq.com/openai/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-          temperature: 0.4,
-          max_tokens: maxTokens,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: prompt }
-          ]
-        }),
-        signal: controller.signal
-      }
-    );
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(
-        (data?.error?.message || `Groq API returned HTTP ${response.status}.`).slice(0, 500)
+    const data = await scheduleGroqRequest(async () => {
+      const response = await fetch(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
+            temperature: 0.4,
+            max_tokens: maxTokens,
+            messages: [
+              { role: 'system', content: system },
+              { role: 'user', content: prompt }
+            ]
+          }),
+          signal: controller.signal
+        }
       );
-    }
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(
+          (payload?.error?.message || `Groq API returned HTTP ${response.status}.`).slice(0, 500)
+        );
+        error.status = response.status;
+        error.retryAfterMs = groqRetryDelayMs({
+          retryAfter: response.headers.get('retry-after'),
+          message: payload?.error?.message || error.message
+        });
+        throw error;
+      }
+      return payload;
+    });
 
     const output = data?.choices?.[0]?.message?.content;
 

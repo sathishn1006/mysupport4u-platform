@@ -562,7 +562,7 @@ async function codexStatus() {
   };
 }
 
-async function callGroq({ system, prompt, maxTokens = 1200 }) {
+async function callGroq({ system, prompt, maxTokens = 1200, responseFormat = null }) {
   // Estimate input plus reserved output tokens before spending a Groq request.
   // The conservative character-based estimate leaves headroom below the 8k TPM tier.
   assertGroqRequestBudget({ system, prompt, maxTokens });
@@ -589,6 +589,7 @@ async function callGroq({ system, prompt, maxTokens = 1200 }) {
             model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
             temperature: 0.4,
             max_tokens: maxTokens,
+            ...(responseFormat ? { response_format: responseFormat } : {}),
             messages: [
               { role: 'system', content: system },
               { role: 'user', content: prompt }
@@ -830,7 +831,12 @@ async function analyzeTaskWithAI({ description, desiredOutcome, clientContext, c
     clientContext,
     clarificationAnswers,
     employees,
-    askModel: callGroq
+    askModel: ({ system, prompt }) => callGroq({
+      system,
+      prompt,
+      maxTokens: 1600,
+      responseFormat: { type: 'json_object' }
+    })
   });
 }
 const sheetRetrying = new Set();

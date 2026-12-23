@@ -1,0 +1,1254 @@
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { readFile, readdir, mkdir, appendFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import {
+  resolve, join, extname, basename, relative, isAbsolute, sep
+} from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import {
+  checkGoogleSheets,
+  createTaskRecord,
+  googleSheetsStatus,
+  updateTaskRecord,
+  listTaskRecords
+} from './integrations/google-sheets.mjs';
+import {
+  clientProfileForTask,
+  createClientProfile,
+  normalizeClientContext
+} from './client-context.mjs';
+import { planTask, taskCanStart } from './task-planning.mjs';
+import { executeTaskWorkflow } from './task-execution.mjs';
+import { assertGroqRequestBudget, compactPromptText } from './groq-budget.mjs';
+import { generateSocialCalendar, isSocialCalendarTask, isSocialCalendarWorkflow } from './social-calendar-generation.mjs';
+import { dashboardHost, dashboardRequestAuthorized } from './security.mjs';
+import {
+  normalizeTaskLifecycle, recordTaskApproval, taskNeedsApproval, transitionTask
+} from './task-lifecycle.mjs';
+
+const APP_DIR = fileURLToPath(new URL('.', import.meta.url));
+const ROOT = resolve(APP_DIR, '..', '..');
+const PUBLIC = join(APP_DIR, 'public');
+// Render persistent disks can be mounted at /var/data. Set DATA_DIR to that mount path.
+const DATA = resolve(process.env.DATA_DIR || join(APP_DIR, 'data'));
+const TASKS = join(DATA, 'tasks.jsonl');
+const CLIENTS = join(DATA, 'client-profiles.json');
+
+const PORT = Number(process.env.PORT || process.env.AGENCY_DASHBOARD_PORT || 4173);
+const HOST = dashboardHost();
+
+const EMPLOYEE_SLUGS = [
+  'ad-manager-employee',
+  'chief-of-staff',
+  'customer-satisfaction-employee',
+  'gtm-engineer',
+  'sales-employee',
+  'seo-employee',
+  'social-media-employee',
+  'web-dev-employee'
+];
+
+const MEMBER_ROOTS = Object.fromEntries(
+  [
+    ['ad-manager-employee', 'ad-manager-workspace'],
+    ['chief-of-staff', 'chief-of-staff-workspace'],
+    ['customer-satisfaction-employee', 'customer-satisfaction-workspace'],
+    ['gtm-engineer', 'gtm-workspace'],
+    ['sales-employee', 'sales-workspace'],
+    ['seo-employee', 'seo-workspace'],
+    ['social-media-employee', 'social-media-workspace'],
+    ['web-dev-employee', 'web-dev-workspace']
+  ]
+);
+
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml'
+};
+
+let queue = Promise.resolve();
+let clientQueue = Promise.resolve();
+const startingTasks = new Set();
+
+async function json(path) {
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+async function text(path) {
+  return await readFile(path, 'utf8');
+}
+
+async function maybe(path) {
+  try {
+    return await text(path);
+  } catch {
+    return '';
+  }
+}
+
+function withinRoot(path) {
+  const abs = resolve(ROOT, path);
+  const rel = relative(ROOT, abs);
+
+  if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
+    throw new Error('Path outside project root');
+  }
+
+  return abs;
+}
+
+async function readJsonl(path) {
+  const raw = await maybe(path);
+  return raw.split(/\r?\n/).filter(Boolean).flatMap(line => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+async function appTasks() {
+  const snapshots = await readJsonl(TASKS);
+  const latest = new Map();
+  for (const task of snapshots) latest.set(task.id, normalizeTaskLifecycle(task));
+  return [...latest.values()];
+}
+
+async function clientProfiles() {
+  return await readSavedClientProfiles();
+}
+
+async function readSavedClientProfiles() {
+  if (!existsSync(CLIENTS)) return [];
+  const saved = await json(CLIENTS);
+  if (!Array.isArray(saved)) throw new Error('The saved client profile file is not a valid list. It was left unchanged.');
+  return saved;
+}
+
+async function saveClientProfile(input) {
+  const profile = createClientProfile(input);
+  const saveOperation = clientQueue.catch(() => {}).then(async () => {
+    const profiles = await readSavedClientProfiles();
+    profiles.push(profile);
+    await writeFile(CLIENTS, JSON.stringify(profiles, null, 2) + '\n', 'utf8');
+  });
+  clientQueue = saveOperation;
+  await saveOperation;
+  return profile;
+}
+
+const REPORTS = [
+  {
+    id: 'latvia-smb-market-brief',
+    title: 'C-001 Latvia SMB market research',
+    path: 'employees/gtm-engineer/research/mysupport4u-latvia-smb-market-brief.md',
+    type: 'Market research',
+    employee: 'GTM Engineer',
+    format: 'markdown'
+  },
+  {
+    id: 'chief-of-staff-daily-brief',
+    title: 'Chief of Staff daily brief',
+    path: 'agency-workspace/chief-of-staff/brief-latest.md',
+    type: 'Project brief',
+    employee: 'Chief of Staff',
+    format: 'markdown'
+  },
+  {
+    id: 'agency-overview',
+    title: 'MySupport4U agency overview',
+    path: 'reports/agency-overview.pdf',
+    type: 'Agency overview',
+    employee: 'Project Manager',
+    format: 'pdf',
+    filename: 'mysupport4u-agency-overview.pdf'
+  }
+];
+
+async function listReports() {
+  return REPORTS
+    .filter(report => existsSync(withinRoot(report.path)))
+    .map(report => ({
+      id: report.id,
+      title: report.title,
+      path: report.filename || basename(report.path),
+      type: report.type,
+      employee: report.employee,
+      format: report.format
+    }));
+}
+
+function reportAccessAllowed(req) {
+  return dashboardRequestAuthorized(req);
+}
+
+function extractResponsibilities(roleText) {
+  return roleText
+    .split(/\r?\n/)
+    .map(s => s.trim())
+    .filter(s => s && !s.startsWith('#') && !s.startsWith('---'))
+    .slice(0, 3)
+    .join(' ');
+}
+
+async function getEmployees() {
+  const employees = [];
+
+  for (const slug of EMPLOYEE_SLUGS) {
+    const kit = join(ROOT, 'employees', slug);
+    const config = await json(join(kit, 'employee.json'));
+    const memberRel = MEMBER_ROOTS[slug] || null;
+    const member = memberRel ? join(ROOT, memberRel) : null;
+    const role = await maybe(join(kit, 'ROLE.md'));
+
+    let installed = false;
+    if (member && existsSync(join(member, '.installed.json'))) {
+      try {
+        const installedManifest = await json(join(member, '.installed.json'));
+        installed = installedManifest.slug === slug;
+      } catch {
+        installed = false;
+      }
+    }
+    const runtime = Boolean(member && installed);
+    const hasBoard = runtime && existsSync(join(member, 'board', 'board.json'));
+    const hasRunlog = runtime && existsSync(join(member, 'runlog.jsonl'));
+    const routinesReady = config.routines.every(routine =>
+      existsSync(join(kit, 'routines', routine.id, 'SKILL.md'))
+    );
+
+    const board = hasBoard
+      ? await json(join(member, 'board', 'board.json'))
+      : null;
+
+    const runlog = hasRunlog
+      ? await readJsonl(join(member, 'runlog.jsonl'))
+      : [];
+
+    const failedRuns = runlog.filter(row =>
+      ['failed', 'error'].includes(String(row.status || '').toLowerCase())
+    ).length;
+
+    const incompleteBoardTasks = (board?.cards || [])
+      .filter(card => !card.done).length;
+
+    employees.push({
+      slug,
+      name: config.name,
+      role: config.role,
+      responsibilities: extractResponsibilities(role),
+      version: config.version,
+      routines: config.routines.map(r => ({
+        id: r.id,
+        days: r.days,
+        fire: r.fire,
+        budget: r.budget
+      })),
+      connectionCapabilities: config.connections.map(c => ({
+        capability: c.capability,
+        providers: c.providers,
+        required: c.required,
+        readonly: c.readonly
+      })),
+      memberWorkspace: memberRel,
+      operationalWorkspace: runtime,
+      dashboardStatus: routinesReady ? 'Role configured' : 'Kit incomplete',
+      workspaceStatus: !runtime
+        ? 'Not installed'
+        : hasBoard || hasRunlog
+          ? 'Workspace active'
+          : 'Setup pending',
+      status: routinesReady ? 'Role configured' : 'Kit incomplete',
+      boardTasks: board?.cards || [],
+      recentRuns: runlog.slice(-8).reverse(),
+      runCount: runlog.length,
+      failedRuns,
+      incompleteBoardTasks,
+      lastRun: runlog.at(-1) || null
+    });
+  }
+
+  return employees;
+}
+async function getActivity(employees, tasks) {
+  const events = [];
+
+  for (const employee of employees) {
+    for (const run of employee.recentRuns) {
+      events.push({
+        timestamp: run.end || run.start || '',
+        employee: employee.name,
+        task: run.routine || 'Routine run',
+        status: run.status || 'unknown',
+        detail: (run.outputs || []).join('; ')
+      });
+    }
+  }
+
+  for (const task of tasks) {
+    events.push({
+      timestamp: task.updatedAt || task.createdAt,
+      employee: task.employeeName,
+      task: task.description,
+      status: task.status,
+      detail: task.error || task.output || ''
+    });
+  }
+
+  return events
+    .filter(e => e.timestamp)
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    .slice(0, 12);
+}
+
+async function snapshot() {
+  const [employees, localTasks, reports, codex, clients] = await Promise.all([
+    getEmployees(),
+    appTasks(),
+    listReports(),
+    codexStatus(),
+    clientProfiles()
+  ]);
+
+  // Google Sheets is the durable task ledger. Merge it with local records so
+  // older tasks remain visible even if Render's temporary filesystem resets.
+  let ledgerTasks = [];
+  let ledgerReadError = '';
+  try {
+    ledgerTasks = await listTaskRecords();
+  } catch (error) {
+    ledgerReadError = error.message || 'Could not read the Google Sheets task ledger.';
+  }
+  const taskById = new Map();
+  for (const task of ledgerTasks) taskById.set(task.id, normalizeTaskLifecycle(task));
+  for (const task of localTasks) {
+    const previous = taskById.get(task.id) || {};
+    taskById.set(task.id, { ...previous, ...task, source: 'Local record and Google Sheets' });
+  }
+  const tasks = [...taskById.values()].sort((a, b) =>
+    Date.parse(b.updatedAt || b.createdAt || b.timestamp || 0) -
+    Date.parse(a.updatedAt || a.createdAt || a.timestamp || 0)
+  );
+
+  const workTasks = employees.flatMap(employee =>
+    employee.boardTasks.map(card => {
+      const run = employee.recentRuns.find(
+        item =>
+          item.routine === card.owner ||
+          (card.worked || []).some(work => work.routine === item.routine)
+      );
+
+      return {
+        id: card.id,
+        title: card.title,
+        employee: employee.name,
+        status: cardStatus(card),
+        detail: run
+          ? `${(run.outputs || []).join('; ')}. ${run.notes || ''}`
+          : card.status || (card.done ? 'Completed' : 'Pending'),
+        output: card.artifact || '',
+        timestamp: card.done_on || '',
+        routineId: card.owner
+      };
+    })
+  );
+
+  const statuses = [...workTasks, ...tasks];
+
+  return {
+    agency: {
+      name: 'MySupport4U AI Marketing Agency',
+      totalEmployees: employees.length,
+      configuredRoutines: employees.reduce(
+        (n, e) => n + e.routines.length,
+        0
+      )
+    },
+    employees,
+    clients,
+    tasks: [...statuses, ...tasks.filter(task => !statuses.some(item => item.id === task.id))],
+    reports,
+    activity: await getActivity(employees, tasks),
+    integrations: {
+      codex: { ...codex, label: 'Groq AI execution' },
+      googleSheets: { ...googleSheetsStatus(), ...(ledgerReadError ? { historyWarning: ledgerReadError } : {}), historyRecords: ledgerTasks.length },
+      dailyEmail: {
+        status: 'Draft only',
+        detail: 'Daily summary can be previewed here. No email sender or schedule is configured.'
+      }
+    }
+  };
+}
+
+function cardStatus(card) {
+  return card.done
+    ? 'Completed'
+    : card.status === 'running'
+      ? 'Running'
+      : card.status === 'failed'
+        ? 'Failed'
+        : 'Pending';
+}
+
+function send(
+  res,
+  status,
+  body,
+  type = 'application/json; charset=utf-8'
+) {
+  res.writeHead(status, {
+    'Content-Type': type,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': "default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'"
+  });
+
+  res.end(
+    type.startsWith('application/json')
+      ? JSON.stringify(body)
+      : body
+  );
+}
+
+async function bodyJson(req) {
+  let data = '';
+
+  for await (const chunk of req) {
+    data += chunk;
+
+    if (data.length > 30000) {
+      throw new Error('Request body is too large');
+    }
+  }
+
+  return JSON.parse(data || '{}');
+}
+
+async function persist(task) {
+  const snapshot = JSON.stringify(task) + '\n';
+  queue = queue.then(() =>
+    appendFile(TASKS, snapshot, 'utf8')
+  );
+
+  await queue;
+}
+
+function codexCommand() {
+  const fromEnv = process.env.AGENCY_CODEX_CLI;
+  if (fromEnv) return fromEnv;
+
+  const local = process.env.APPDATA
+    ? join(process.env.APPDATA, 'npm', 'codex.cmd')
+    : '';
+
+  return local && existsSync(local) ? local : 'codex';
+}
+
+function invokeCodex(args, input, cwd, timeoutMs = 20 * 60 * 1000) {
+  return new Promise(resolvePromise => {
+    const cmd = codexCommand();
+
+    const proc = spawn(cmd, args, {
+      cwd,
+      windowsHide: true,
+      shell: cmd.toLowerCase().endsWith('.cmd'),
+      env: {
+        ...process.env,
+        CI: '1',
+        NO_COLOR: '1'
+      },
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+
+    let out = '';
+    let err = '';
+    let settled = false;
+
+    const finish = result => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolvePromise(result);
+      }
+    };
+
+    const timer = setTimeout(() => {
+      proc.kill();
+      finish({
+        code: 124,
+        output: out,
+        error: `Execution exceeded the ${Math.ceil(timeoutMs / 1000)} second dashboard limit.`
+      });
+    }, timeoutMs);
+
+    proc.stdout.on('data', b => {
+      out = (out + b.toString()).slice(-100000);
+    });
+
+    proc.stderr.on('data', b => {
+      err = (err + b.toString()).slice(-30000);
+    });
+
+    proc.on('error', e =>
+      finish({
+        code: 127,
+        output: out,
+        error: e.message
+      })
+    );
+
+    proc.on('close', code =>
+      finish({
+        code: code ?? 1,
+        output: out,
+        error: err.trim()
+      })
+    );
+
+    proc.stdin.end(input);
+  });
+}
+
+async function codexStatus() {
+  if (!process.env.GROQ_API_KEY) {
+    return {
+      status: 'Unavailable',
+      detail: 'GROQ_API_KEY is not configured on the server.'
+    };
+  }
+
+  return {
+    status: 'Ready',
+    detail: `Groq cloud AI is configured (${process.env.GROQ_MODEL || 'openai/gpt-oss-120b'}).`
+  };
+}
+
+async function callGroq({ system, prompt, maxTokens = 1200 }) {
+  // Estimate input plus reserved output tokens before spending a Groq request.
+  // The conservative character-based estimate leaves headroom below the 8k TPM tier.
+  assertGroqRequestBudget({ system, prompt, maxTokens });
+  const apiKey = process.env.GROQ_API_KEY;
+
+  if (!apiKey) {
+    throw new Error('GROQ_API_KEY is not configured on the server.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
+
+  try {
+    const response = await fetch(
+      'https://api.groq.com/openai/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
+          temperature: 0.4,
+          max_tokens: maxTokens,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: prompt }
+          ]
+        }),
+        signal: controller.signal
+      }
+    );
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        (data?.error?.message || `Groq API returned HTTP ${response.status}.`).slice(0, 500)
+      );
+    }
+
+    const output = data?.choices?.[0]?.message?.content;
+
+    if (!output || !String(output).trim()) {
+      throw new Error('Groq returned an empty response.');
+    }
+
+    return String(output).trim();
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('Groq request timed out after 90 seconds.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function syncTaskToSheets(task, operation) {
+  if (googleSheetsStatus().status === 'Not configured') {
+    task.sheetSyncStatus = 'not_configured';
+    task.sheetSyncError = '';
+    return;
+  }
+
+  try {
+    if (operation === 'create') {
+      await createTaskRecord(task);
+    } else {
+      await updateTaskRecord(task);
+    }
+
+    task.sheetSyncStatus = 'synced';
+    task.sheetSyncError = '';
+  } catch (error) {
+    task.sheetSyncStatus = 'retry_pending';
+    task.sheetSyncOperation = task.sheetSyncOperation === 'create' ? 'create' : operation;
+    task.sheetSyncError = String(error?.message || error).slice(0, 1000);
+  }
+}
+async function getEmployeeBySlug(slug) {
+  return (await getEmployees()).find(employee => employee.slug === slug) || null;
+}
+
+function taskExecutionPrompt(task, employee, routine, reason = '') {
+  const clientContext = compactPromptText(
+    JSON.stringify(task.clientContext || { note: 'No client profile selected. Use only facts stated in the task.' }),
+    2200
+  );
+  const clarificationAnswers = compactPromptText(JSON.stringify(task.clarificationAnswers || []), 1400);
+  const assumptions = compactPromptText(JSON.stringify(task.assumptions || []), 900);
+  return [
+    `TASK: ${compactPromptText(task.description, 6500)}`,
+    `DESIRED OUTCOME: ${compactPromptText(task.desiredOutcome || 'As specified in the task.', 900)}`,
+    `CLIENT CONTEXT (client-supplied, not independently verified): ${clientContext}`,
+    `CLARIFICATION ANSWERS: ${clarificationAnswers}`,
+    `USER-CONFIRMED ASSUMPTIONS: ${assumptions}`,
+    `ASSIGNMENT: ${employee.name}, ${routine.id}. ${compactPromptText(reason, 700)}`,
+    'Produce only this specialist contribution. Never invent sources, URLs, statistics, competitors, feedback, results, budgets, prices, product facts or external actions. Identify missing details instead of guessing.',
+    'Use concise sections: Information supplied, Assumptions (only if needed), Recommendations, Before publishing/unknowns, and Work product. Do not call client statements independently verified. Keep recommendations practical and explain their rationale.'
+  ].join('\n\n');
+}
+
+async function runTask(task, fallbackEmployee = null, fallbackRoutine = null, retryOnlyFailures = false) {
+  let assignments = Array.isArray(task.assignments) ? task.assignments : [];
+  if (!assignments.length && fallbackEmployee && fallbackRoutine) {
+    assignments = [{
+      employeeSlug: fallbackEmployee.slug,
+      employeeName: fallbackEmployee.name,
+      routineId: fallbackRoutine.id,
+      responsibility: 'Produce the approved individual deliverable.',
+      reason: task.assignmentReason || 'Existing single-specialist task.'
+    }];
+    task.assignments = assignments;
+  }
+  if (!assignments.length) throw new Error('The task has no approved specialist assignment.');
+
+  const runSpecialist = async ({ task: currentTask, assignment }) => {
+    const employee = await getEmployeeBySlug(assignment.employeeSlug);
+    const routine = employee?.routines.find(item => item.id === assignment.routineId);
+    if (!employee || !routine) {
+      throw new Error('Approved specialist or routine is no longer configured.');
+    }
+    const kit = withinRoot('employees/' + employee.slug);
+    const roleText = await maybe(join(kit, 'ROLE.md'));
+    const routineText = await maybe(withinRoot(
+      'employees/' + employee.slug + '/routines/' + routine.id + '/SKILL.md'
+    ));
+    const system = [
+      `You are ${employee.name}, an AI employee at MySupport4U.`,
+      `Role: ${employee.role}. Assignment: ${compactPromptText(assignment.responsibility || assignment.reason || 'Produce your assigned contribution.', 500)}.`,
+      'Follow the relevant role and routine guidance below, but prioritise the task and the rules in this message.',
+      'Accuracy: never invent brand names, slogans, branded hashtags, demographics, posting times, URLs, product specifications, certifications, research, statistics, reviews, performance claims, budgets or completed external actions. Use neutral wording for unsupported product claims; label unknown details To confirm.',
+      'Treat client information as supplied, not independently verified. Do not claim research or external verification. Drafts only: do not publish, contact customers or spend money.',
+      'For social media calendars, create a separate block for every requested post. Use exact headings such as ### Day 1 — Instagram, ### Day 1 — Facebook and ### Day 1 — TikTok. Under every heading include these six non-empty labels: Format:, Visual concept:, Caption:, Hashtags:, CTA: and Purpose:. Repeat for every requested day and platform. Never use a wide table, placeholders, or say that missing posts should be created later. If the response cannot fit, prioritise all required post blocks and keep each concise.',
+      'ROLE GUIDANCE (abridged):\n' + compactPromptText(roleText, 1200),
+      'ROUTINE GUIDANCE (abridged):\n' + compactPromptText(routineText, 1200)
+    ].join('\n\n');
+    const basePrompt = taskExecutionPrompt(
+      currentTask,
+      employee,
+      routine,
+      assignment.responsibility || assignment.reason || ''
+    );
+
+    // A nine-post calendar is generated as three small day-specific requests.
+    // This keeps each response focused and avoids asking one response to fit
+    // all nine posts inside a single output-token allowance.
+    if (
+      isSocialCalendarWorkflow(employee.slug, currentTask)
+    ) {
+      return generateSocialCalendar({
+        callGroq,
+        system,
+        basePrompt,
+        maxTokens: 1100,
+        delayMs: 61000
+      });
+    }
+
+    return callGroq({ system, prompt: basePrompt, maxTokens: 2400 });
+  };
+
+  const consolidate = async ({ task: currentTask, assignments: approvedAssignments, specialistResults, consistencyFindings }) => {
+    // The day-by-day generator already assembles the complete calendar.
+    // Preserve those posts instead of asking a second model call to rewrite
+    // and potentially truncate them. The workflow's quality audit still
+    // performs the final completeness and accuracy checks.
+    const socialCalendarAssignment = approvedAssignments.some(item =>
+      isSocialCalendarWorkflow(item.employeeSlug, currentTask)
+    );
+    if (socialCalendarAssignment && isSocialCalendarTask(currentTask)) {
+      const contribution = specialistResults.find(item =>
+        isSocialCalendarWorkflow(item.employeeSlug, currentTask) &&
+        item.status === 'Succeeded'
+      );
+      // Use the untouched specialist draft here. task-execution.mjs already
+      // screens each specialist result, then screens the final consolidated
+      // report again. Reusing contribution.output would carry the first audit's
+      // appended review sections into the final report and duplicate them.
+      const specialistDraft = contribution?.rawOutput || contribution?.output;
+      if (!specialistDraft) {
+        throw new Error('The social media specialist did not provide a complete calendar.');
+      }
+      return [
+        '## At a glance',
+        '- Deliverable: a three-day organic social media calendar for Instagram, Facebook and TikTok.',
+        '- The nine post drafts below are based on the task brief. Product-specific details, brand identity and publishing destinations must be confirmed before use.',
+        '',
+        '## Work product',
+        specialistDraft
+      ].join('\n');
+    }
+
+    const system = [
+      'You are the MySupport4U Project Manager performing the final review of an approved specialist team task.',
+      'Review every approved assignment and every specialist result. Preserve each employee contribution, identify contradictions and unsupported claims, and do not silently omit or claim completion for a failed specialist.',
+      'Use only the exact task, client context, clarification answers, assumptions, and supplied specialist outputs. Never turn assumptions into verified facts.',
+      'Do not invent research sources or URLs, competitor findings, customers or customer feedback, figures or market statistics, campaign performance, budgets, prices, or business results. Do not claim independent research or external verification.',
+      'Remove or neutralise unsupported product claims, including certification, ranking, performance, durability, weatherproofing, waterproofing, theft deterrence, safety, comfort, protection, and superiority claims. Only retain a claim when exact supplied product evidence supports it. Otherwise use neutral product wording and state what the client must confirm.',
+      'Never invent a brand name, branded hashtag, demographic age range, posting time, website, landing page, URL, or available creative asset. Use “the brand” where no brand name was supplied. Mark unknown schedule and destination details as “To confirm”.',
+      'For a social content calendar, create a separate block for every requested day/platform combination. Use exact headings such as ### Day 1 — Instagram. Under each heading include six non-empty labels: Format:, Visual concept:, Caption:, Hashtags:, CTA: and Purpose:. Repeat for every requested day and platform. Do not use a table, placeholders, empty fields, or recommendations to create missing posts later. Keep copy concise enough to include every requested post.',
+      'Use exactly one Assumptions section. Do not repeat assumptions under another heading or state that no assumptions were identified when you have listed them.',
+      'Do not introduce a budget. A user-provided figure is not an approved spend unless the user explicitly supplied that approval. Any explicitly requested illustrative scenario must be labelled hypothetical and not approved.',
+      'Create one coherent, client-ready report. Put the useful deliverable first. Use these sections only when relevant: Campaign overview, Content calendar, Recommendations, Before you publish. Keep assumptions and missing information concise and do not duplicate them. Do not insert generic boilerplate sections such as empty verified facts, empty work product, or empty specialist contributions. Put technical execution details outside the client-facing deliverable. Include a verified fact only when supplied evidence directly supports it. Client-supplied statements are not independently verified. State clearly when research has not been verified. Give a concrete rationale for each recommendation. Identify contradictions and explain what the client should confirm.',
+      'Do not publish content, contact customers, spend money, or claim any external action. This is a reviewable report only.'
+    ].join('\n\n');
+    const prompt = [
+      'TASK AND DESIRED OUTCOME',
+      compactPromptText(currentTask.description, 5000),
+      currentTask.desiredOutcome || 'No separate desired outcome was supplied.',
+      'EXACT CLIENT PROFILE SNAPSHOT',
+      compactPromptText(JSON.stringify(currentTask.clientContext || null), 1800),
+      'CLARIFICATION ANSWERS',
+      compactPromptText(JSON.stringify(currentTask.clarificationAnswers || []), 1200),
+      'ASSUMPTIONS CONFIRMED TO PROCEED',
+      compactPromptText(JSON.stringify(currentTask.assumptions || []), 700),
+      'APPROVED SPECIALIST RESPONSIBILITIES',
+      compactPromptText(JSON.stringify(approvedAssignments), 1400),
+      'EVERY SPECIALIST RESULT, INCLUDING ERRORS',
+      compactPromptText(JSON.stringify(specialistResults), 6500),
+      'AUTOMATIC POTENTIAL CONTRADICTION FLAGS',
+      compactPromptText(JSON.stringify(consistencyFindings || []), 700),
+      'Produce the final consolidated report. Do not claim that a failed specialist completed its contribution.'
+    ].join('\n\n');
+    return callGroq({ system, prompt, maxTokens: 2400 });
+  };
+
+  try {
+    return await executeTaskWorkflow({
+      task,
+      assignments,
+      runSpecialist,
+      consolidate,
+      syncTask: syncTaskToSheets,
+      persist,
+      retryOnlyFailures
+    });
+  } catch (error) {
+    const targetStatus = task.specialistResults?.some(result => result.status === 'Succeeded')
+      ? 'Partially completed'
+      : 'Failed';
+    if (task.status !== targetStatus && task.status !== 'Completed') {
+      transitionTask(task, targetStatus, { reason: 'Execution stopped after an error.' });
+    }
+    task.error = [task.error, String(error?.message || error)].filter(Boolean).join('\n').slice(0, 5000);
+    task.finishedAt = new Date().toISOString();
+    task.updatedAt = task.finishedAt;
+    await persist(task).catch(() => {});
+    return task;
+  }
+}
+async function analyzeTaskWithAI({ description, desiredOutcome, clientContext, clarificationAnswers, employees }) {
+  return planTask({
+    description,
+    desiredOutcome,
+    clientContext,
+    clarificationAnswers,
+    employees,
+    askModel: callGroq
+  });
+}
+const sheetRetrying = new Set();
+
+async function retryPendingSheetUpdates() {
+  if (googleSheetsStatus().status === 'Not configured') return;
+
+  for (const task of await appTasks()) {
+    if (
+      !['retry_pending', 'failed'].includes(task.sheetSyncStatus) ||
+      !['Completed', 'Partially completed', 'Failed'].includes(task.executionStatus) ||
+      sheetRetrying.has(task.id)
+    ) {
+      continue;
+    }
+
+    sheetRetrying.add(task.id);
+
+    try {
+      if (task.sheetSyncOperation === 'create') await createTaskRecord(task);
+      await updateTaskRecord(task);
+
+      task.sheetSyncStatus = 'synced';
+      task.sheetSyncError = '';
+      task.sheetSyncOperation = '';
+
+      task.error = String(task.error || '')
+        .replace(/\nGoogle Sheets final status update is pending:.*$/s, '');
+
+      task.updatedAt = new Date().toISOString();
+      await persist(task);
+    } catch (error) {
+      task.sheetSyncStatus = 'retry_pending';
+      task.sheetSyncError = String(error?.message || error).slice(0, 1000);
+      task.updatedAt = new Date().toISOString();
+      await persist(task);
+    } finally {
+      sheetRetrying.delete(task.id);
+    }
+  }
+}
+
+async function createTaskPlan(input) {
+  const previous = input.taskId
+    ? (await appTasks()).find(task => task.id === input.taskId)
+    : null;
+  if (input.taskId && (!previous || previous.planningStatus !== 'needs_clarification')) {
+    throw new Error('This task is not waiting for clarification.');
+  }
+
+  const description = String(input.description ?? previous?.description ?? '').trim();
+  const desiredOutcome = String(input.desiredOutcome ?? previous?.desiredOutcome ?? '').trim().slice(0, 2000);
+  if (description.length < 8 || description.length > 10000) {
+    throw new Error('Please enter a task between 8 and 10,000 characters.');
+  }
+
+  let clientContext = previous?.clientContext || null;
+  let clientId = previous?.clientId || '';
+  if (!previous) {
+    const profiles = await clientProfiles();
+    if (input.clientId) {
+      const selected = profiles.find(profile => profile.id === input.clientId);
+      if (!selected) throw new Error('The selected client profile could not be found.');
+      clientContext = clientProfileForTask(selected);
+      clientId = selected.id;
+    } else {
+      const supplied = normalizeClientContext(input.clientContext || {});
+      if (Object.values(supplied).some(Boolean)) {
+        clientContext = {
+          ...supplied,
+          source: 'user-provided',
+          evidenceNote: 'Context was supplied for this task and has not been independently verified.'
+        };
+        if (input.saveClientProfile === true) {
+          const saved = await saveClientProfile(supplied);
+          clientContext = clientProfileForTask(saved);
+          clientId = saved.id;
+        }
+      }
+    }
+  }
+
+  const newAnswers = Array.isArray(input.answers)
+    ? input.answers.map(item => ({
+        question: String(item.question || '').slice(0, 800),
+        answer: String(item.answer || '').trim().slice(0, 1600)
+      })).filter(item => item.question && item.answer).slice(0, 6)
+    : [];
+  const clarificationAnswers = [...(previous?.clarificationAnswers || []), ...newAnswers];
+  const employees = await getEmployees();
+  const plan = await analyzeTaskWithAI({
+    description,
+    desiredOutcome,
+    clientContext,
+    clarificationAnswers,
+    employees
+  });
+  const now = new Date().toISOString();
+  const assignments = plan.assignments.map(item => ({
+    employeeSlug: item.employee.slug,
+    employeeName: item.employee.name,
+    routineId: item.routine.id,
+    reason: item.reason,
+    responsibility: item.responsibility
+  }));
+  const primary = assignments[0] || null;
+  const task = {
+    ...(previous || {}),
+    id: previous?.id || randomUUID(),
+    description,
+    desiredOutcome,
+    clientId,
+    clientName: clientContext?.name || '',
+    clientContext,
+    clientSummary: plan.clientSummary,
+    clarificationAnswers,
+    clarificationQuestions: plan.questions,
+    assumptions: plan.assumptions,
+    assignments,
+    employeeSlug: primary?.employeeSlug || '',
+    employeeName: assignments.map(item => item.employeeName).join(', '),
+    routineId: primary?.routineId || '',
+    assignmentReason: plan.teamReason,
+    planningStatus: plan.status,
+    requiresApproval: taskNeedsApproval(description, desiredOutcome),
+    approval: previous?.approval || null,
+    statusHistory: previous?.statusHistory || [],
+    output: '',
+    error: '',
+    sheetSyncStatus: 'not_started',
+    createdAt: previous?.createdAt || now,
+    updatedAt: now
+  };
+  const nextStatus = plan.status === 'needs_clarification'
+    ? 'Awaiting clarification'
+    : task.requiresApproval && !task.approval?.approvedAt
+      ? 'Awaiting approval'
+      : 'Pending';
+  if (task.status !== nextStatus) transitionTask(task, nextStatus, {
+    at: now,
+    reason: previous ? 'Task plan updated after clarification.' : 'Project Manager plan created.'
+  });
+  await persist(task);
+  return task;
+}
+
+async function startPlannedTask(taskId, confirmAssumptions) {
+  if (!taskId || startingTasks.has(taskId)) throw new Error('This task is already being started.');
+  startingTasks.add(taskId);
+  try {
+    const task = (await appTasks()).find(item => item.id === taskId);
+    if (!task) throw new Error('Task plan not found.');
+    if (!taskCanStart(task, confirmAssumptions)) {
+      if (task.planningStatus === 'needs_clarification') {
+        throw new Error('Answer the essential clarification questions before starting this task.');
+      }
+      if (task.requiresApproval && !task.approval?.approvedAt) {
+        throw new Error('This task requires recorded human approval before it can run.');
+      }
+      if (task.assumptions?.length) throw new Error('Confirm the listed assumptions before starting this task.');
+      throw new Error('This task plan is not ready to start.');
+    }
+    if (!Array.isArray(task.assignments) || !task.assignments.length) throw new Error('The approved plan has no specialists.');
+    for (const assignment of task.assignments) {
+      const employee = await getEmployeeBySlug(assignment.employeeSlug);
+      if (!employee?.routines.some(item => item.id === assignment.routineId)) {
+        throw new Error(`Approved specialist or routine is no longer configured: ${assignment.employeeName || assignment.employeeSlug}.`);
+      }
+    }
+    transitionTask(task, 'Running', { reason: 'User started the reviewed task.' });
+    await persist(task);
+    runTask(task).catch(() => {});
+    return task;
+  } finally {
+    startingTasks.delete(taskId);
+  }
+}
+
+async function retryFailedTask(taskId) {
+  if (!taskId || startingTasks.has(taskId)) throw new Error('This task is already running.');
+  startingTasks.add(taskId);
+  try {
+    const task = (await appTasks()).find(item => item.id === taskId);
+    if (!task) throw new Error('Task not found.');
+    if (!['Partially completed', 'Failed'].includes(task.status) || (!task.specialistResults?.some(result => result.status === 'Failed') && task.finalReviewStatus !== 'Failed')) {
+      throw new Error('This task has no failed specialist available for retry.');
+    }
+    transitionTask(task, 'Running', { reason: 'User retried failed work.' });
+    await persist(task);
+    runTask(task, null, null, true).catch(() => {});
+    return task;
+  } finally {
+    startingTasks.delete(taskId);
+  }
+}
+
+async function approveTask(taskId, approvedBy) {
+  if (!taskId) throw new Error('Task ID is required.');
+  const task = (await appTasks()).find(item => item.id === taskId);
+  if (!task) throw new Error('Task not found.');
+  recordTaskApproval(task, { approvedBy });
+  await persist(task);
+  return task;
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url, `http://${HOST}:${PORT}`);
+
+  if (!dashboardRequestAuthorized(req)) {
+    res.writeHead(401, {
+      'WWW-Authenticate': 'Basic realm="MySupport4U Agency", charset="UTF-8"',
+      'Cache-Control': 'no-store'
+    });
+    return res.end('Authentication required.');
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/state') {
+    return send(res, 200, await snapshot());
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/clients') {
+    return send(res, 200, { clients: await clientProfiles() });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/clients') {
+    try {
+      const input = await bodyJson(req);
+      const profile = await saveClientProfile(input.clientContext || input);
+      return send(res, 201, { client: profile });
+    } catch (error) {
+      return send(res, 400, { error: error.message || 'Could not save the client profile.' });
+    }
+  }
+
+  if (
+    req.method === 'GET' &&
+    url.pathname.startsWith('/api/reports/')
+  ) {
+    let reportRequest;
+    try {
+      reportRequest = decodeURIComponent(
+        url.pathname.slice('/api/reports/'.length)
+      );
+    } catch {
+      return send(res, 400, { error: 'Invalid report identifier.' });
+    }
+
+    const wantsPdf = reportRequest.endsWith('/pdf');
+    const reportId = wantsPdf
+      ? reportRequest.slice(0, -'/pdf'.length)
+      : reportRequest;
+    const report = REPORTS.find(item =>
+      item.id === reportId || basename(item.path) === reportId
+    );
+
+    if (!report || !existsSync(withinRoot(report.path))) {
+      return send(res, 404, { error: 'Report not found.' });
+    }
+
+    if (wantsPdf) {
+      if (report.format !== 'pdf') {
+        return send(res, 404, { error: 'PDF report not found.' });
+      }
+      if (!reportAccessAllowed(req)) {
+        return send(res, 404, { error: 'Report not found.' });
+      }
+
+      const content = await readFile(withinRoot(report.path));
+      const disposition = url.searchParams.has('download')
+        ? 'attachment'
+        : 'inline';
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `${disposition}; filename="${report.filename}"`,
+        'Content-Length': content.length,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'X-Frame-Options': 'DENY'
+      });
+      return res.end(content);
+    }
+
+    if (!reportAccessAllowed(req)) {
+      return send(res, 404, { error: 'Report not found.' });
+    }
+    if (report.format === 'pdf') {
+      return send(res, 200, {
+        id: report.id,
+        title: report.title,
+        path: report.filename || basename(report.path),
+        type: report.type,
+        employee: report.employee,
+        format: report.format
+      });
+    }
+
+    return send(res, 200, {
+      id: report.id,
+      title: report.title,
+      path: basename(report.path),
+      type: report.type,
+      employee: report.employee,
+      content: await text(withinRoot(report.path))
+    });
+  }
+
+  if (
+    req.method === 'GET' &&
+    url.pathname === '/api/daily-summary'
+  ) {
+    const state = await snapshot();
+    const now = new Date().toISOString();
+
+    const lines = [
+      'MySupport4U AI Marketing Agency daily summary',
+      `Generated ${now}`,
+      `Configured AI employees: ${state.agency.totalEmployees}`,
+      `Configured routines: ${state.agency.configuredRoutines}`,
+      `Recorded tasks and board cards: ${state.tasks.length}`,
+      '',
+      'Recent task activity:',
+      ...state.activity.slice(0, 10).map(
+        item =>
+          `${item.timestamp} | ${item.employee} | ${item.status} | ${item.task}`
+      ),
+      '',
+      'This is a local draft. It has not been emailed.'
+    ];
+
+    return send(res, 200, {
+      status: 'Draft only',
+      content: lines.join('\n')
+    });
+  }
+
+  if (
+    req.method === 'POST' &&
+    ['/api/tasks/plan', '/api/tasks'].includes(url.pathname)
+  ) {
+    let input;
+    try {
+      input = await bodyJson(req);
+    } catch (error) {
+      return send(res, 400, { error: error.message });
+    }
+    try {
+      const task = await createTaskPlan(input);
+      return send(res, 200, { task });
+    } catch (error) {
+      return send(res, 400, {
+        error: error.message || 'Could not prepare your task.'
+      });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/tasks/start') {
+    let input;
+    try {
+      input = await bodyJson(req);
+      const task = await startPlannedTask(String(input.taskId || ''), input.confirmAssumptions === true);
+      return send(res, 202, { message: 'The reviewed task has been started.', task });
+    } catch (error) {
+      return send(res, 409, { error: error.message || 'Could not start this task.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/tasks/approve') {
+    try {
+      const input = await bodyJson(req);
+      const task = await approveTask(String(input.taskId || ''), input.approvedBy);
+      return send(res, 200, { message: 'Approval recorded. No external action was performed.', task });
+    } catch (error) {
+      return send(res, 409, { error: error.message || 'Could not record task approval.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/tasks/retry') {
+    try {
+      const input = await bodyJson(req);
+      const task = await retryFailedTask(String(input.taskId || ''));
+      return send(res, 202, { message: 'Retrying failed specialists only.', task });
+    } catch (error) {
+      return send(res, 409, { error: error.message || 'Could not retry this task.' });
+    }
+  }
+
+  if (
+    req.method === 'POST' &&
+    url.pathname === '/api/integrations/sheets/check'
+  ) {
+    try {
+      return send(res, 200, await checkGoogleSheets());
+    } catch (error) {
+      return send(res, 502, { error: error.message });
+    }
+  }
+
+  if (
+    req.method === 'GET' &&
+    url.pathname === '/api/integrations'
+  ) {
+    return send(res, 200, (await snapshot()).integrations);
+  }
+
+  if (req.method === 'GET') {
+    let path;
+
+    try {
+      path = url.pathname === '/'
+        ? '/index.html'
+        : decodeURIComponent(url.pathname);
+    } catch {
+      return send(res, 400, 'Invalid path', 'text/plain; charset=utf-8');
+    }
+
+    if (path.includes('..') || path.includes('\\')) {
+      return send(res, 400, 'Invalid path', 'text/plain; charset=utf-8');
+    }
+
+    try {
+      const filePath = join(PUBLIC, path.slice(1));
+      const body = await text(filePath);
+
+      return send(
+        res,
+        200,
+        body,
+        mime[extname(path)] || 'application/octet-stream'
+      );
+    } catch {
+      return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
+    }
+  }
+
+  return send(res, 405, { error: 'Method not allowed.' });
+}
+
+await mkdir(DATA, { recursive: true });
+
+const server = createServer((req, res) => {
+  handle(req, res).catch(error => {
+    console.error('Dashboard request failed:', error);
+
+    if (!res.headersSent) {
+      send(res, 500, { error: 'Internal server error.' });
+    } else {
+      res.end();
+    }
+  });
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`MySupport4U dashboard listening on ${HOST}:${PORT}`);
+});
+
+setInterval(() => {
+  retryPendingSheetUpdates().catch(error => {
+    console.error('Google Sheets retry failed:', error.message);
+  });
+}, 30000).unref();

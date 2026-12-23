@@ -1,0 +1,1 @@
+Runtime data is created here only when DATA_DIR points to a persistent volume.

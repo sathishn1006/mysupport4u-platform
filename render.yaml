@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: mysupport4u-platform
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: HOST=0.0.0.0 node agency-workspace/marketing-agency-dashboard/server.mjs
+    autoDeploy: true
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: AGENCY_SHEETS_WEBAPP_URL
+        sync: false
+      - key: AGENCY_SHEETS_SHARED_SECRET
+        sync: false

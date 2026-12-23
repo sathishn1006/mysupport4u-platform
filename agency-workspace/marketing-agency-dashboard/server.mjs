@@ -791,13 +791,19 @@ async function runTask(task, fallbackEmployee = null, fallbackRoutine = null, re
       compactPromptText(JSON.stringify(currentTask.assumptions || []), 700),
       'APPROVED SPECIALIST RESPONSIBILITIES',
       compactPromptText(JSON.stringify(approvedAssignments), 1400),
-      'EVERY SPECIALIST RESULT, INCLUDING ERRORS',
-      compactPromptText(JSON.stringify(specialistResults), 6500),
+      'SPECIALIST RESULTS — concise review extracts; the complete original outputs remain attached to their individual employee records.',
+      compactPromptText(JSON.stringify((specialistResults || []).map(result => ({
+        employeeName: result.employeeName,
+        routineId: result.routineId,
+        status: result.status,
+        error: result.error || '',
+        contributionExtract: compactPromptText(result.rawOutput || result.output || '', 420)
+      }))), 4200),
       'AUTOMATIC POTENTIAL CONTRADICTION FLAGS',
-      compactPromptText(JSON.stringify(consistencyFindings || []), 700),
-      'Produce the final consolidated report. Do not claim that a failed specialist completed its contribution.'
+      compactPromptText(JSON.stringify(consistencyFindings || []), 350),
+      'Produce a concise integrated report with an executive summary, key recommendations, 30-day priorities, budget items marked To confirm where unapproved, KPIs, risks, and a short contribution summary for each specialist. Do not reproduce full specialist drafts; retain them in their individual employee records. Do not claim that a failed specialist completed its contribution.'
     ].join('\n\n');
-    return callGroq({ system, prompt, maxTokens: 2400 });
+    return callGroq({ system, prompt, maxTokens: 1800 });
   };
 
   try {

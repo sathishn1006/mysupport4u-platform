@@ -48,7 +48,8 @@ const HOST = dashboardHost();
 // before treating these limits as a billing-grade quota.
 const publicUsage = {
   planning: [],
-  executions: []
+  executions: [],
+  retries: []
 };
 
 function consumePublicLimit(bucket, { limit, windowMs, message }) {
@@ -1238,10 +1239,10 @@ async function handle(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/tasks/retry') {
     if (process.env.PUBLIC_ACCESS === 'true') {
-      const limit = consumePublicLimit('executions', {
+      const limit = consumePublicLimit('retries', {
         limit: 3,
         windowMs: 10 * 60 * 1000,
-        message: 'Public AI execution limit reached. Please wait before retrying.'
+        message: 'Retry limit reached. Please wait before retrying.'
       });
       if (!limit.allowed) return publicUsageLimited(res, limit);
     }

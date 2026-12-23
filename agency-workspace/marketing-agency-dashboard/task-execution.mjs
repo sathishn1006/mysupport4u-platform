@@ -221,10 +221,7 @@ async function executeTaskWorkflowRun({
         : null;
       const rawFinal = useDeterministicCalendarReport
         ? calendarReport
-        : retryingFinalReview
-          ? deterministicTeamReport(task, assignments, results, consistencyFindings,
-              'AI Project Manager review previously timed out. This report was assembled deterministically from the saved specialist outputs.')
-          : await consolidate({ task, assignments, specialistResults: results, consistencyFindings });
+        : await consolidate({ task, assignments, specialistResults: results, consistencyFindings });
       if (!String(rawFinal || '').trim()) throw new Error('Project Manager final review returned an empty report.');
       const reviewed = auditConsolidatedOutput(String(rawFinal), task);
       const consistencySection = [
@@ -258,6 +255,10 @@ async function executeTaskWorkflowRun({
           ...(grounding.applicable && !grounding.complete ? [
             '- Unsupported business details remain in the social content and must be corrected before approval.',
             ...grounding.issues.map(item => `- ${item}`)
+          ] : []),
+          ...(managerReport.applicable && !managerReport.complete ? [
+            '- Project Manager report is missing mandatory sections:',
+            ...managerReport.missing.map(item => `- ${item}`)
           ] : []),
           '- This draft must not be treated as a finished campaign.'
         ];

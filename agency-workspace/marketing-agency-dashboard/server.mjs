@@ -562,7 +562,7 @@ async function codexStatus() {
   };
 }
 
-async function callGroq({ system, prompt, maxTokens = 1200, responseFormat = null }) {
+async function callGroq({ system, prompt, maxTokens = 1200, responseFormat = null, timeoutMs = 90000 }) {
   // Estimate input plus reserved output tokens before spending a Groq request.
   // The conservative character-based estimate leaves headroom below the 8k TPM tier.
   assertGroqRequestBudget({ system, prompt, maxTokens });
@@ -573,7 +573,7 @@ async function callGroq({ system, prompt, maxTokens = 1200, responseFormat = nul
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const data = await scheduleGroqRequest(async () => {
@@ -622,7 +622,7 @@ async function callGroq({ system, prompt, maxTokens = 1200, responseFormat = nul
     return String(output).trim();
   } catch (error) {
     if (error.name === 'AbortError') {
-      throw new Error('Groq request timed out after 90 seconds.');
+      throw new Error(`Groq request timed out after ${Math.ceil(timeoutMs / 1000)} seconds.`);
     }
     throw error;
   } finally {
@@ -803,7 +803,7 @@ async function runTask(task, fallbackEmployee = null, fallbackRoutine = null, re
       compactPromptText(JSON.stringify(consistencyFindings || []), 350),
       'Produce a concise integrated report with an executive summary, key recommendations, 30-day priorities, budget items marked To confirm where unapproved, KPIs, risks, and a short contribution summary for each specialist. Do not reproduce full specialist drafts; retain them in their individual employee records. Do not claim that a failed specialist completed its contribution.'
     ].join('\n\n');
-    return callGroq({ system, prompt, maxTokens: 1800 });
+    return callGroq({ system, prompt, maxTokens: 1200, timeoutMs: 180000 });
   };
 
   try {

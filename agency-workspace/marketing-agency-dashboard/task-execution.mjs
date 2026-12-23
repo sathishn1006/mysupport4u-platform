@@ -10,6 +10,37 @@ function cloneResult(result) {
   return { ...result };
 }
 
+function deterministicTeamReport(task, assignments, results, consistencyFindings, reviewNote = '') {
+  const sections = [
+    '# Campaign delivery report',
+    '',
+    '## Executive summary',
+    `- Task: ${String(task.description || task.title || 'Approved project task').slice(0, 500)}`,
+    `- Specialist contributions: ${results.filter(item => item.status === 'Succeeded').length} of ${assignments.length} succeeded.`,
+    '- This report is assembled from the recorded specialist outputs. It is not an independent AI fact-check or external verification.',
+    '',
+    '## Specialist contributions'
+  ];
+  for (const assignment of assignments) {
+    const result = results.find(item => assignmentKey(item) === assignmentKey(assignment));
+    sections.push('', `### ${result?.employeeName || assignment.employeeName || assignment.employeeSlug}`);
+    sections.push(`Status: ${result?.status || 'Not run'}`);
+    if (assignment.responsibility || assignment.reason) sections.push(`Responsibility: ${assignment.responsibility || assignment.reason}`);
+    const output = String(result?.output || result?.rawOutput || '').trim();
+    if (output) sections.push(output.slice(0, 3200) + (output.length > 3200 ? '\\n\\n[Contribution excerpt; full specialist output remains in its individual result.]' : ''));
+    else if (result?.error) sections.push(`Execution note: ${String(result.error).slice(0, 500)}`);
+  }
+  sections.push('', '## Cross-specialist consistency checks');
+  if (consistencyFindings.length) sections.push(...consistencyFindings.map(item => `- ${item.action} ${item.text}`));
+  else sections.push('- Automated text comparison did not identify a direct contradiction. This is not a full fact check.');
+  sections.push('', '## Before implementation',
+    '- Verify all figures, budgets, pricing, market claims, product details and external references before publishing.',
+    '- Obtain approval before spending money, launching campaigns or contacting prospects.',
+    '- Review each specialist contribution and confirm assumptions with the business owner.');
+  if (reviewNote) sections.push('', '## Review disclosure', `- ${reviewNote}`);
+  return sections.join('\\n').slice(0, 30000);
+}
+
 async function executeTaskWorkflowRun({
   task,
   assignments,
@@ -172,7 +203,10 @@ async function executeTaskWorkflowRun({
         : null;
       const rawFinal = useDeterministicCalendarReport
         ? calendarReport
-        : await consolidate({ task, assignments, specialistResults: results, consistencyFindings });
+        : retryingFinalReview
+          ? deterministicTeamReport(task, assignments, results, consistencyFindings,
+              'AI Project Manager review previously timed out. This report was assembled deterministically from the saved specialist outputs.')
+          : await consolidate({ task, assignments, specialistResults: results, consistencyFindings });
       if (!String(rawFinal || '').trim()) throw new Error('Project Manager final review returned an empty report.');
       const reviewed = auditConsolidatedOutput(String(rawFinal), task);
       const consistencySection = [
@@ -227,8 +261,15 @@ async function executeTaskWorkflowRun({
       task.output = task.consolidatedOutput;
       task.qualityFindings = [...task.qualityFindings, ...reviewed.findings];
     } catch (error) {
-      task.finalReviewStatus = 'Failed';
-      task.finalReviewError = String(error?.message || error).slice(0, 3000);
+      // Never discard completed specialist work because the single AI reviewer timed out.
+      const reviewError = String(error?.message || error).slice(0, 1000);
+      const fallback = deterministicTeamReport(task, assignments, results, consistencyFindings,
+        `AI Project Manager review was unavailable (${reviewError}). This report was assembled deterministically from saved specialist outputs and requires human review.`);
+      task.consolidatedOutput = fallback;
+      task.output = fallback;
+      task.finalReviewStatus = 'Completed';
+      task.finalReviewMode = 'deterministic_fallback';
+      task.finalReviewError = '';
     }
   } else {
     task.finalReviewStatus = 'Skipped: no successful specialist output';

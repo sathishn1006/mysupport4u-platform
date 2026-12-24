@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+.venv
+**/__pycache__
+.env
+.env.*
+!.env.example
+local-data
+agency-workspace/marketing-agency-dashboard/data/tasks.jsonl
+agency-workspace/marketing-agency-dashboard/data/client-profiles.json
+agency-workspace/marketing-agency-dashboard/data-science/output/*
+!agency-workspace/marketing-agency-dashboard/data-science/output/.gitkeep
+*.zip
+*.pdf

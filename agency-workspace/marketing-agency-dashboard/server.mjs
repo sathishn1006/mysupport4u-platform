@@ -25,6 +25,7 @@ import { assertGroqRequestBudget, compactPromptText } from './groq-budget.mjs';
 import { createGroqRequestQueue, groqRetryDelayMs } from './groq-request-queue.mjs';
 import { generateSocialCalendar, isSocialCalendarTask, isSocialCalendarWorkflow } from './social-calendar-generation.mjs';
 import { dashboardHost, dashboardRequestAuthorized } from './security.mjs';
+import { pdsRoleForRequest, pdsRoleAllowed } from './pds-auth.mjs';
 import {
   normalizeTaskLifecycle, recordTaskApproval, taskNeedsApproval, transitionTask
 } from './task-lifecycle.mjs';
@@ -1183,12 +1184,78 @@ function makeTaskPdf(markdown) {
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 
-  if (!dashboardRequestAuthorized(req)) {
+  const isPdsPath = ['/pds-dashboard.html', '/pds-dashboard.css', '/pds-dashboard.js'].includes(url.pathname) || url.pathname.startsWith('/api/pds/');
+  const pdsRole = isPdsPath ? pdsRoleForRequest(req) : null;
+  // Every PDS page, asset and API route requires a dedicated PDS role.
+  // Main-dashboard authentication must never grant access to the PDS area.
+  if ((isPdsPath && !pdsRole) || (!isPdsPath && !dashboardRequestAuthorized(req))) {
     res.writeHead(401, {
-      'WWW-Authenticate': 'Basic realm="MySupport4U Agency", charset="UTF-8"',
+      'WWW-Authenticate': isPdsPath
+        ? 'Basic realm="MySupport4U PDS Analytics", charset="UTF-8"'
+        : 'Basic realm="MySupport4U Agency", charset="UTF-8"',
       'Cache-Control': 'no-store'
     });
     return res.end('Authentication required.');
+  }
+
+  // PDS analytics endpoints: separate Admin and Analyst credentials.
+  if (url.pathname.startsWith('/api/pds/')) {
+    const role = pdsRoleForRequest(req);
+    if (!role) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="MySupport4U PDS Analytics", charset="UTF-8"', 'Cache-Control': 'no-store' }); return res.end('PDS credentials required.'); }
+    if (url.pathname === '/api/pds/summary' && req.method === 'GET') {
+      const reportPath = join(APP_DIR, 'data-science', 'output', 'analysis_report.json');
+      if (!existsSync(reportPath)) return send(res, 503, { error: 'Analytics report is not installed yet.' });
+      const report = JSON.parse(await readFile(reportPath, 'utf8'));
+      return send(res, 200, { role, report });
+    }
+    if (url.pathname === '/api/pds/tasks' && req.method === 'GET') {
+      const csvPath = join(APP_DIR, 'data-science', 'output', 'task_analytics_dataset.csv');
+      // The row-level academic dataset is intentionally excluded from source control.
+      // Keep the dashboard usable on clean deployments and explain how to populate it.
+      if (!existsSync(csvPath)) {
+        return send(res, 200, {
+          role,
+          tasks: [],
+          notice: 'No task dataset is installed on this deployment. Export the approved task history and run data-science/pipeline.py to populate the analytics dataset. No synthetic rows are shown.'
+        });
+      }
+      const csv = await readFile(csvPath, 'utf8');
+      const [header, ...lines] = csv.trim().split(/\\r?\\n/);
+      const keys = header.split(',');
+      const rows = lines.map(line => {
+        const cells = line.match(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g) || [];
+        return Object.fromEntries(keys.map((key, i) => [key, (cells[i] || '').replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"')]));
+      });
+      return send(res, 200, { role, tasks: rows.slice(0, 250) });
+    }
+    if (url.pathname === '/api/pds/predict' && req.method === 'POST') {
+      if (!pdsRoleAllowed(req, ['admin','analyst'])) return send(res, 403, { error: 'Prediction access denied.' });
+      let input;
+      try { input = await bodyJson(req); }
+      catch (error) { return send(res, 400, { error: error.message }); }
+      const python = process.env.PYTHON_EXECUTABLE || (process.platform === 'win32' ? 'python' : 'python3');
+      const script = join(APP_DIR, 'data-science', 'predict.py');
+      const child = spawn(python, [script], { cwd: APP_DIR, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      let stdout = '', stderr = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', chunk => { stdout += chunk; });
+      child.stderr.on('data', chunk => { stderr += chunk; });
+      const result = await new Promise(resolveResult => {
+        const timer = setTimeout(() => { child.kill(); resolveResult({ code: null, timedOut: true }); }, 20000);
+        child.on('error', error => { clearTimeout(timer); resolveResult({ code: null, error }); });
+        child.on('close', code => { clearTimeout(timer); resolveResult({ code }); });
+        child.stdin.end(JSON.stringify(input));
+      });
+      if (result.timedOut) return send(res, 504, { error: 'Prediction timed out.' });
+      if (result.error) return send(res, 503, { error: 'Python is unavailable. Install the pinned data-science requirements and set PYTHON_EXECUTABLE if needed.' });
+      let prediction;
+      try { prediction = JSON.parse(stdout); }
+      catch { return send(res, 502, { error: 'Prediction service returned an invalid response.', detail: stderr.slice(0, 500) }); }
+      if (result.code !== 0 || prediction.error) return send(res, 422, { error: prediction.error || 'Prediction failed.' });
+      return send(res, 200, { role, prediction });
+    }
+    return send(res, 404, { error: 'PDS endpoint not found.' });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/state') {

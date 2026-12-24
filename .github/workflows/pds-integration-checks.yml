@@ -3,9 +3,13 @@ name: PDS integration checks
 on:
   push:
     branches:
+      - main
+      - pds-dashboard-navigation
       - pds-final-project-integration
   pull_request:
     branches:
+      - main
+      - pds-dashboard-navigation
       - pds-final-project-integration
 
 jobs:

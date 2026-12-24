@@ -1073,7 +1073,7 @@ async function approveTask(taskId, approvedBy) {
 }
 
 function pdfEscape(value) {
-  return String(value || '').replace(/[^\\x20-\\x7E]/g, ' ').replace(/\\\\/g, '\\\\\\\\').replace(/\\(/g, '\\\\(').replace(/\\)/g, '\\\\)');
+  return String(value || '').replace(/[^\x20-\x7E]/g, ' ').split('\\').join('\\\\').split('(').join('\\(').split(')').join('\\)');
 }
 function makeTaskPdf(markdown) {
   const rows = [];

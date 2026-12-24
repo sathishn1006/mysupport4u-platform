@@ -1072,35 +1072,67 @@ async function approveTask(taskId, approvedBy) {
   return task;
 }
 
-function pdfEscape(value) {
-  return String(value || '').replace(/[^\x20-\x7E]/g, ' ').split('\\').join('\\\\').split('(').join('\\(').split(')').join('\\)');
+function pdfSafeLine(value) {
+  return String(value || '').replace(/[^\x20-\x7E]/g, ' ').replace(/[()\\]/g, ' ').trim();
 }
 function makeTaskPdf(markdown) {
+  const nl = String.fromCharCode(10);
+  const source = String(markdown || '').split(nl);
   const rows = [];
-  for (const raw of String(markdown || '').replace(/\\r/g, '').split('\\n')) {
-    const line = raw.trim();
-    if (!line) { rows.push({t:'',s:10,g:5}); continue; }
-    if (/^```/.test(line)) continue;
-    let size = 10, gap = 3, value = line;
-    if (/^#{1,2}\\s/.test(line)) { size=16; gap=10; value=line.replace(/^#{1,2}\\s+/, ''); }
-    else if (/^#{3,6}\\s/.test(line)) { size=12; gap=7; value=line.replace(/^#{3,6}\\s+/, ''); }
-    value = value.replace(/\\*\\*(.*?)\\*\\*/g, '$1').replace(/\\*(.*?)\\*/g, '$1').replace(/^[-*]\\s+/, '- ');
-    while (value.length > 92) { let cut=value.lastIndexOf(' ',92); if(cut<30) cut=92; rows.push({t:value.slice(0,cut),s:size,g:gap}); value='  '+value.slice(cut).trim(); }
-    rows.push({t:value,s:size,g:gap});
+  for (const raw of source) {
+    let line = raw.trim();
+    if (!line) { rows.push({ text: '', size: 10, gap: 5 }); continue; }
+    if (line.startsWith('```')) continue;
+    let size = 10, gap = 3;
+    if (line.startsWith('# ')) { size = 16; gap = 10; line = line.slice(2); }
+    else if (line.startsWith('## ')) { size = 15; gap = 9; line = line.slice(3); }
+    else if (line.startsWith('### ')) { size = 12; gap = 7; line = line.slice(4); }
+    line = line.split('**').join('').split('*').join('').split('`').join('');
+    if (line.startsWith('- ') || line.startsWith('* ')) line = '- ' + line.slice(2);
+    while (line.length > 88) {
+      let cut = line.lastIndexOf(' ', 88);
+      if (cut < 25) cut = 88;
+      rows.push({ text: pdfSafeLine(line.slice(0, cut)), size, gap });
+      line = '  ' + line.slice(cut).trim();
+    }
+    rows.push({ text: pdfSafeLine(line), size, gap });
   }
-  const pages=[]; let page=[], used=0;
-  for(const row of rows){const h=row.s+row.g+2;if(used+h>700&&page.length){pages.push(page);page=[];used=0;}page.push(row);used+=h;}
-  if(page.length||!pages.length)pages.push(page);
-  const objs=[]; const add=x=>{objs.push(x);return objs.length;};
-  const catalog=add(''), kids=add(''), font=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'), pageIds=[];
-  for(const lines of pages){let y=790;const cmds=['BT'];for(const row of lines){if(!row.t){y-=row.g;continue;}cmds.push('/F1 '+row.s+' Tf');cmds.push('1 0 0 1 50 '+y+' Tm');cmds.push('('+pdfEscape(row.t)+') Tj');y-=row.s+row.g+2;}cmds.push('ET');const stream=cmds.join('\\n');const sid=add('<< /Length '+Buffer.byteLength(stream,'ascii')+' >>\\nstream\\n'+stream+'\\nendstream');pageIds.push(add('<< /Type /Page /Parent '+kids+' 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 '+font+' 0 R >> >> /Contents '+sid+' 0 R >>'));}
-  objs[catalog-1]='<< /Type /Catalog /Pages '+kids+' 0 R >>';
-  objs[kids-1]='<< /Type /Pages /Kids ['+pageIds.map(x=>x+' 0 R').join(' ')+'] /Count '+pageIds.length+' >>';
-  let pdf='%PDF-1.4\\n';const offsets=[0];for(let i=0;i<objs.length;i++){offsets.push(Buffer.byteLength(pdf,'binary'));pdf+=(i+1)+' 0 obj\\n'+objs[i]+'\\nendobj\\n';}
-  const xref=Buffer.byteLength(pdf,'binary');pdf+='xref\\n0 '+(objs.length+1)+'\\n0000000000 65535 f \\n';for(let i=1;i<offsets.length;i++)pdf+=String(offsets[i]).padStart(10,'0')+' 00000 n \\n';
-  pdf+='trailer\\n<< /Size '+(objs.length+1)+' /Root '+catalog+' 0 R >>\\nstartxref\\n'+xref+'\\n%%EOF';return Buffer.from(pdf,'binary');
+  const pages = []; let page = []; let used = 0;
+  for (const row of rows) {
+    const height = row.size + row.gap + 3;
+    if (used + height > 720 && page.length) { pages.push(page); page = []; used = 0; }
+    page.push(row); used += height;
+  }
+  if (page.length || !pages.length) pages.push(page);
+  const objects = []; const add = value => { objects.push(value); return objects.length; };
+  const catalogId = add(''); const pagesId = add('');
+  const fontId = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const pageIds = [];
+  for (const pageRows of pages) {
+    let y = 790; const commands = ['BT'];
+    for (const row of pageRows) {
+      if (!row.text) { y -= row.gap; continue; }
+      commands.push('/F1 ' + row.size + ' Tf');
+      commands.push('1 0 0 1 50 ' + y + ' Tm');
+      commands.push('(' + row.text + ') Tj');
+      y -= row.size + row.gap + 3;
+    }
+    commands.push('ET');
+    const stream = commands.join(nl);
+    const streamId = add('<< /Length ' + Buffer.byteLength(stream, 'ascii') + ' >>' + nl + 'stream' + nl + stream + nl + 'endstream');
+    const pageId = add('<< /Type /Page /Parent ' + pagesId + ' 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ' + fontId + ' 0 R >> >> /Contents ' + streamId + ' 0 R >>');
+    pageIds.push(pageId);
+  }
+  objects[catalogId - 1] = '<< /Type /Catalog /Pages ' + pagesId + ' 0 R >>';
+  objects[pagesId - 1] = '<< /Type /Pages /Kids [' + pageIds.map(id => id + ' 0 R').join(' ') + '] /Count ' + pageIds.length + ' >>';
+  let pdf = '%PDF-1.4' + nl; const offsets = [0];
+  for (let i = 0; i < objects.length; i++) { offsets.push(Buffer.byteLength(pdf, 'ascii')); pdf += (i + 1) + ' 0 obj' + nl + objects[i] + nl + 'endobj' + nl; }
+  const xref = Buffer.byteLength(pdf, 'ascii');
+  pdf += 'xref' + nl + '0 ' + (objects.length + 1) + nl + '0000000000 65535 f ' + nl;
+  for (let i = 1; i < offsets.length; i++) pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n ' + nl;
+  pdf += 'trailer' + nl + '<< /Size ' + (objects.length + 1) + ' /Root ' + catalogId + ' 0 R >>' + nl + 'startxref' + nl + xref + nl + '%%EOF';
+  return Buffer.from(pdf, 'ascii');
 }
-
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 

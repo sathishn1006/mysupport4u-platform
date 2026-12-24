@@ -45,6 +45,33 @@ The current Groq task runner has no web research, employee workspace execution, 
 
 Each specialist response and the consolidated report are checked for unsupported sources and URLs, quantitative market or performance claims, competitor findings, customer feedback, unsupported product claims, and claims that external actions were completed. The output shows Verified facts, Information supplied by the client, Assumptions, Recommendations, Unknown information, and Work product separately. This is a conservative text review, not a substitute for independent research or human fact checking. Potential cross-specialist contradictions and specialist failures are disclosed in the consolidated report.
 
+
+## Course demo: Boss Command Center
+
+The Boss Chat module reads the current dashboard snapshot and saved Google Sheets task records. It supports factual questions about running tasks, blocked/failed work, weekly completions, sales-related task records, social-media records, and employee workspace activity. It deliberately reports unavailable structured metrics instead of estimating leads or published posts. Chat history is stored in `data/chat-history.jsonl`.
+
+A chat request beginning with `Assign`, `Create`, or `Give` is routed through the same Project Manager planning workflow as the task form. A ready task without assumptions starts immediately; tasks needing clarification or approval remain pending for review. Reviewable outputs do not publish posts, contact leads, or spend advertising budget.
+
+### Google Sheets full task ledger
+
+The updated `apps-script/TaskLedger.gs` keeps the four existing visible columns and adds hidden columns E (Internal Task ID) and F (Task Snapshot). The snapshot stores assignment details, priority/deadline fields when present, employee outputs, status history, and Project Manager review data. This enables dashboard recovery and factual chat after a Render restart. Deploy this updated file to the existing Apps Script web app before expecting full snapshot recovery; the Node application cannot update a separately deployed Apps Script project automatically.
+
+### Daily email evidence
+
+1. In the existing Apps Script project, replace the source with the updated `apps-script/TaskLedger.gs` and deploy a new web-app version.
+2. In **Project Settings → Script properties**, add `BOSS_EMAIL` with the Boss's recipient email. Optionally add `DAILY_EMAIL_HOUR` as an hour from 0 to 23 in the script's timezone (default 8).
+3. In the Apps Script editor, select and run `installDailyEmailTrigger` once; approve the Google authorization prompt.
+4. Use **Integrations → Check configuration** in the hosted dashboard. Daily email reports are marked configured only when the endpoint confirms both recipient and trigger.
+5. Keep the service and trigger active on three separate days and retain the three received messages as assignment evidence.
+
+The daily email reads actual ledger rows and summarizes their statuses. It does not fabricate employee KPI data when no structured records exist.
+
+### Exports and chat
+
+- Reports includes a CSV export of the saved task register.
+- Individual employee and consolidated task PDFs are generated from saved outputs.
+- Boss Chat stores conversation history and grounds supported answers in task/employee records. Sales lead counts and published-post counts remain unavailable until the system has structured lead and publication records; draft generation is not treated as publication.
+
 ## Current boundaries
 
 - The eight source kits and their routine instruction files are included under `employees/<slug>`. The dashboard uses these files to route and prepare on-demand tasks through the configured Groq model.

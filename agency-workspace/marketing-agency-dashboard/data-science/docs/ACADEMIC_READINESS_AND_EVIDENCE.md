@@ -1,4 +1,4 @@
-# Programming for Data Science — Academic Readiness and Evidence Register
+# Programming for Data Science - Academic Readiness and Evidence Register
 
 **Project implementation:** MySupport4U task-execution analytics prototype  
 **Course:** Programming for Data Science  
@@ -36,7 +36,7 @@ HistGradientBoosting was selected by held-out F1 in this exploratory snapshot. H
 
 The dataset is small (39 labelled task rows in the evaluation snapshot). A single 25% holdout split is highly sensitive to individual observations. A defensible next experiment should use a simple majority-class baseline and repeated stratified cross-validation where class counts permit; report mean and standard deviation, retain a final untouched test set if enough data exists, and explicitly state when sample size prevents robust validation.
 
-## 3. Dataset provenance — mandatory before final report
+## 3. Dataset provenance - mandatory before final report
 
 The current pipeline's notebook describes a MySupport4U dashboard task-snapshot JSONL source. The live Google Sheets ledger is a separate operational source containing six records at the last verification. These sources must not be presented as one dataset.
 
@@ -63,7 +63,7 @@ Complete and attach the following evidence:
 - [ ] Scope, constraints and limitations.
 - [ ] Approved proposal and dataset-approval evidence.
 
-### Product and technical documentation (Parts B–C)
+### Product and technical documentation (Parts B-C)
 - [ ] PRD: at least two personas, user stories, numbered functional/data/non-functional requirements, MoSCoW priorities and KPIs.
 - [ ] TRD: frontend, responsive/mobile behaviour, backend APIs, Python/library versions, database/storage, cloud deployment, local environment and integrations.
 - [ ] API inventory checked against actual server routes and response schemas.
@@ -83,7 +83,7 @@ Complete and attach the following evidence:
 - [ ] Ethics, privacy, bias, fairness and responsible-use limitations.
 - [ ] Fixed seeds, pinned packages, end-to-end command, unit tests and notebook outputs.
 
-### Design, flow and architecture (Parts E–G)
+### Design, flow and architecture (Parts E-G)
 - [ ] Sitemap and wireframes for all implemented pages.
 - [ ] Responsive desktop/tablet/mobile evidence.
 - [ ] Admin and Analyst journeys, login/logout and error paths.
@@ -93,7 +93,7 @@ Complete and attach the following evidence:
 - [ ] Use-case, class, role-permission, sequence, activity, component, deployment and API diagrams.
 - [ ] Written explanation under each diagram.
 
-### Implementation, testing and operations (Parts H–K)
+### Implementation, testing and operations (Parts H-K)
 - [ ] Implementation plan and actual milestone history.
 - [ ] Testing strategy, test cases, actual results and defect log.
 - [ ] Full dependency/version inventory and reproducible configuration.

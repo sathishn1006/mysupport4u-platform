@@ -1184,9 +1184,13 @@ function makeTaskPdf(markdown) {
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 
-  if (!dashboardRequestAuthorized(req) && !pdsRoleForRequest(req)) {
+  const isPdsPath = url.pathname === '/pds-dashboard.html' || url.pathname.startsWith('/api/pds/');
+  const pdsRole = isPdsPath ? pdsRoleForRequest(req) : null;
+  if (!dashboardRequestAuthorized(req) && !pdsRole) {
     res.writeHead(401, {
-      'WWW-Authenticate': 'Basic realm="MySupport4U Agency", charset="UTF-8"',
+      'WWW-Authenticate': isPdsPath
+        ? 'Basic realm="MySupport4U PDS Analytics", charset="UTF-8"'
+        : 'Basic realm="MySupport4U Agency", charset="UTF-8"',
       'Cache-Control': 'no-store'
     });
     return res.end('Authentication required.');

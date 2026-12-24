@@ -1186,7 +1186,9 @@ async function handle(req, res) {
 
   const isPdsPath = ['/pds-dashboard.html', '/pds-dashboard.css', '/pds-dashboard.js'].includes(url.pathname) || url.pathname.startsWith('/api/pds/');
   const pdsRole = isPdsPath ? pdsRoleForRequest(req) : null;
-  if (!dashboardRequestAuthorized(req) && !pdsRole) {
+  // Every PDS page, asset and API route requires a dedicated PDS role.
+  // Main-dashboard authentication must never grant access to the PDS area.
+  if ((isPdsPath && !pdsRole) || (!isPdsPath && !dashboardRequestAuthorized(req))) {
     res.writeHead(401, {
       'WWW-Authenticate': isPdsPath
         ? 'Basic realm="MySupport4U PDS Analytics", charset="UTF-8"'

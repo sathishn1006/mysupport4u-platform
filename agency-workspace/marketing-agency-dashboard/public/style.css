@@ -58,3 +58,17 @@
   .customer-result .friendly-output{padding:13px;font-size:13px}
   .publish-notes{padding:13px}
 }
+
+
+/* Boss Command Center chat */
+.chat-messages{display:flex;flex-direction:column;gap:12px;max-height:520px;overflow:auto;padding:8px 2px 18px}
+.chat-message{max-width:88%;padding:14px 16px;border:1px solid var(--border,#e5e7eb);border-radius:14px;background:var(--surface,#fff);overflow-wrap:anywhere}
+.chat-message.chat-user{align-self:flex-end;background:#eef4ff;border-color:#d8e5ff}
+.chat-message.chat-assistant{align-self:flex-start}
+.chat-message>strong{display:block;font-size:12px;margin-bottom:8px;color:var(--muted,#667085)}
+.chat-message>div{line-height:1.55}
+.chat-message small{display:block;margin-top:8px;color:var(--muted,#667085);font-size:11px}
+.chat-compose{display:flex;gap:10px;align-items:flex-end;border-top:1px solid var(--border,#e5e7eb);padding-top:14px}
+.chat-compose textarea{flex:1;min-width:0;resize:vertical;border:1px solid var(--border,#d0d5dd);border-radius:10px;padding:12px;font:inherit}
+.chat-compose button{white-space:nowrap}
+@media(max-width:640px){.chat-message{max-width:100%}.chat-compose{flex-direction:column;align-items:stretch}}

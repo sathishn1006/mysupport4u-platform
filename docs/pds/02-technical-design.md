@@ -47,7 +47,7 @@ The final status is the label and is not included as a predictor. Task ID and ti
 ### Prediction endpoint
 - `POST /api/pds/predict`
 - Requires valid PDS credentials.
-- JSON fields: `description` (1–5000 characters), `priority` (low, medium, high, urgent, unknown), `assignment_count` (0–100), `employee_count` (0–100), `requires_approval` (boolean), `has_client_context` (boolean).
+- JSON fields: `description` (1-5000 characters), `priority` (low, medium, high, urgent, unknown), `assignment_count` (0-100), `employee_count` (0-100), `requires_approval` (boolean), `has_client_context` (boolean).
 - Invokes the configured Python interpreter and returns predicted outcome, completion probability, model type and a limitations statement.
 - Returns an error if the model artifact is absent or the prediction service fails.
 

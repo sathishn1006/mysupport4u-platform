@@ -1209,24 +1209,38 @@ async function handle(req, res) {
       return send(res, 200, { role, report });
     }
     if (url.pathname === '/api/pds/tasks' && req.method === 'GET') {
-      const csvPath = join(APP_DIR, 'data-science', 'output', 'task_analytics_dataset.csv');
-      // The row-level academic dataset is intentionally excluded from source control.
-      // Keep the dashboard usable on clean deployments and explain how to populate it.
-      if (!existsSync(csvPath)) {
+      // Read the same approved Google Sheets ledger used by the Agency dashboard.
+      // Return only academic analytics fields, never full task outputs or private snapshots.
+      try {
+        const records = await listTaskRecords();
+        const latest = new Map();
+        for (const task of records) {
+          const id = String(task.id || task.taskId || task.sheetRow || '');
+          if (!id) continue;
+          const assignments = Array.isArray(task.assignments) ? task.assignments : [];
+          const description = String(task.description || task.taskPerformed || task.title || '');
+          const status = String(task.executionStatus || task.status || task.outputStatus || 'Recorded').trim();
+          latest.set(id, {
+            task_id: id,
+            created_at: String(task.createdAt || task.timestamp || ''),
+            status,
+            priority: String(task.priority || 'unknown'),
+            description_words: description.trim() ? description.trim().split(/\\s+/).length : 0,
+            assignment_count: assignments.length,
+            employee_count: new Set(assignments.map(a => String(a.employeeSlug || a.employeeName || '')).filter(Boolean)).size
+          });
+        }
         return send(res, 200, {
           role,
-          tasks: [],
-          notice: 'No task dataset is installed on this deployment. Export the approved task history and run data-science/pipeline.py to populate the analytics dataset. No synthetic rows are shown.'
+          tasks: [...latest.values()].slice(0, 250),
+          source: 'Google Sheets Task Ledger'
+        });
+      } catch (error) {
+        return send(res, 503, {
+          error: 'The Google Sheets Task Ledger could not be loaded.',
+          detail: error.message
         });
       }
-      const csv = await readFile(csvPath, 'utf8');
-      const [header, ...lines] = csv.trim().split(/\\r?\\n/);
-      const keys = header.split(',');
-      const rows = lines.map(line => {
-        const cells = line.match(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g) || [];
-        return Object.fromEntries(keys.map((key, i) => [key, (cells[i] || '').replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"')]));
-      });
-      return send(res, 200, { role, tasks: rows.slice(0, 250) });
     }
     if (url.pathname === '/api/pds/predict' && req.method === 'POST') {
       if (!pdsRoleAllowed(req, ['admin','analyst'])) return send(res, 403, { error: 'Prediction access denied.' });

@@ -60,7 +60,7 @@ The updated `apps-script/TaskLedger.gs` keeps the four existing visible columns 
 
 1. In the existing Apps Script project, replace the source with the updated `apps-script/TaskLedger.gs` and deploy a new web-app version.
 2. In **Project Settings → Script properties**, add `BOSS_EMAIL` with the Boss's recipient email. Optionally add `DAILY_EMAIL_HOUR` as an hour from 0 to 23 in the script's timezone (default 8).
-3. In the Apps Script editor, select and run `installDailyEmailTrigger` once; approve the Google authorization prompt.
+3. In the Apps Script editor, run `installDailyEmailTrigger` once. Then run `sendDailyAgencySummary` manually once and approve the Google Sheets, Apps Script trigger, and email permissions. This both verifies delivery and authorizes the daily trigger.
 4. Use **Integrations → Check configuration** in the hosted dashboard. Daily email reports are marked configured only when the endpoint confirms both recipient and trigger.
 5. Keep the service and trigger active on three separate days and retain the three received messages as assignment evidence.
 

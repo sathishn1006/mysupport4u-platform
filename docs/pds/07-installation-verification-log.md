@@ -1,39 +1,45 @@
 # Installation and Verification Log
 
 **Project:** MySupport4U PDS Extension  
-**Branch:** `pds-final-project-integration`  
+**Branch:** `pds/academic-compliance-pack`  
 **Purpose:** Record actual checks and distinguish verified results from pending release evidence.
 
-## Checks performed
+## Verified automated checks
 
 | Check | Result | Evidence / notes |
 |---|---|---|
-| Local data-science unit tests | PASS | `python -m pytest -q /mnt/data/mysupport4u_pds_work/tests` - 3 passed (current workspace). |
-| Repository installation scripts reviewed | REVIEWED | `setup.sh`, `run.sh`, `setup.bat`, and `run.bat` were inspected. They have not yet been executed on a clean Windows/macOS/Linux machine. |
-| Docker Compose persistence configuration | CORRECTED | Set `DATA_DIR=/app/local-data` and `PYTHON_EXECUTABLE=/opt/pds-venv/bin/python`; mounted output directory remains persistent. |
-| Aggregate report fields | CORRECTED | Removed unsupported zero-valued median fields from the committed aggregate report. |
-| Node PDS authentication tests | PASS | Latest GitHub Actions run 51509788659 completed successfully on commit `f87cf974d7267fe50c69c480f869de468381be29`. |
+| PDS role authentication tests | PASS | GitHub Actions run [51618087565](https://github.com/sathishn1006/mysupport4u-platform/actions/runs/51618087565). |
+| Python dependency installation | PASS | Pinned requirements installed on Python 3.11 in the same workflow. |
+| Python prediction and pipeline tests | PASS | Same workflow; the test import-path issue was corrected before this successful run. |
+| Privacy-filtered source archive build | PASS | Same workflow; archive artifact uploaded. |
+| Repository no-dashes text check | PASS | GitHub Actions run [51618087472](https://github.com/sathishn1006/mysupport4u-platform/actions/runs/51618087472). |
+| Pipeline execution on lecturer-approved source | NOT VERIFIED | The approved dataset and its provenance must be confirmed. |
+| Six notebook execution on approved data | NOT VERIFIED | Notebook files exist; fresh executed outputs and HTML exports are not yet evidenced. |
+| Clean-machine installation from final ZIP | NOT VERIFIED | Requires a separate clean environment and captured evidence. |
 | Full local application startup | NOT VERIFIED | Must be run from the final extracted ZIP. |
 | Admin and Analyst browser login | NOT VERIFIED | Must test both roles and unauthorised access in a browser. |
-| Prediction endpoint end-to-end | NOT VERIFIED | Requires local model artefact and running Node/Python integration. |
+| Prediction endpoint end-to-end | NOT VERIFIED | Requires a model generated from the approved dataset and a running Node/Python integration. |
 | Docker image build and container startup | NOT VERIFIED | Run `docker compose build` and `docker compose up` on a machine with Docker. |
-| Clean-machine installation | NOT VERIFIED | Requires a separate computer or fresh virtual machine and screenshots. |
 | Hosted PDS deployment | NOT COMPLETED | Academic branch has not been merged or deployed. |
 
-## Latest test evidence (24 December 2026)\n\n- Local work-package test run: `3 passed` using the current workspace Python environment.\n- GitHub Actions run [51509788659](https://github.com/sathishn1006/mysupport4u-platform/actions/runs/51509788659): successful. The job completed Node PDS authentication tests, installed the pinned Python dependencies, and completed the Python prediction/pipeline tests.\n- Docker CLI is not installed in the current execution environment, so an image build and container startup could not be performed here.\n- Node.js 22.16.0 and Python 3.13.5 are available locally; the GitHub workflow tests with Node.js 20 and Python 3.11.\n\n## Corrective changes
+## CI details
 
-### Docker data persistence
+- Successful PDS integration workflow: run 51618087565, commit `bb36782751f54f69b7d7d8bd74621f6a1b3ae550`.
+- Successful repository text check: run 51618087472, same commit.
+- CI tests run Node PDS authentication checks, install pinned Python dependencies, run prediction/pipeline tests, and build/upload a privacy-filtered source archive.
+- CI uses Node.js 20 and Python 3.11.
+- The CI archive is a source package only. It is not proof of a clean installation, successful browser demonstration, or model quality.
 
-The Compose service now sets:
+## Corrective changes
 
-- `DATA_DIR=/app/local-data`
-- `PYTHON_EXECUTABLE=/opt/pds-venv/bin/python`
+### Test import path
+The new pipeline test module now adds the data-science directory to Python's import path before importing the pipeline. This resolved the earlier CI collection error.
 
-This aligns the Node application with the mounted local data volume and explicitly selects the Python interpreter installed in the Docker virtual environment.
+### Leakage control
+The revised pipeline excludes assignment count and employee count from model predictors because these may be generated after task submission. Specialist results, retry counts and final status are also excluded as predictors. Assignment and employee counts remain available for descriptive analysis.
 
-### Aggregate report accuracy
-
-Removed the fields `median_description_words` and `median_assignments` because the available report did not contain measured values for them. The report now avoids presenting unsupported statistics.
+### Archive hygiene
+The CI source archive excludes environment files, private task exports, trained model artifacts, generated task-level CSV datasets, Python bytecode caches and pytest caches.
 
 ## Required release verification
 
@@ -42,12 +48,14 @@ The following must be completed from the final ZIP, not from an already configur
 1. Extract the ZIP to a new folder.
 2. Run the setup script on the target operating system.
 3. Configure local credentials using the environment template.
-4. Run all six notebooks and the pipeline.
-5. Run the Python and Node test suites.
-6. Start the server and verify the main dashboard.
-7. Verify Admin, Analyst, invalid credentials, and unauthorised routes.
-8. Submit a test prediction and confirm the model limitation warning is visible.
-9. Build and run the Docker Compose service; restart it and confirm data persistence.
-10. Capture screenshots and a screen recording showing the exact commands and results.
+4. Obtain approval for the scope and dataset, then run the pipeline against that exact source.
+5. Execute all six notebooks and save outputs.
+6. Run the Python and Node test suites.
+7. Start the server and verify the PDS summary endpoint.
+8. Verify Admin, Analyst, invalid credentials and unauthorised routes.
+9. Submit a test prediction and confirm the model limitation warning is visible.
+10. Build and run the Docker Compose service; restart it and confirm data persistence.
+11. Capture screenshots and a screen recording showing the exact commands and results.
+12. Rebuild the ZIP and verify that no secrets or unintended raw data are included.
 
 Do not change any pending item to PASS until the test has been executed and its evidence retained.

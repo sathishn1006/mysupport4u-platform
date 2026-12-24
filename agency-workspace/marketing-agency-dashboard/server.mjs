@@ -1216,7 +1216,30 @@ async function handle(req, res) {
     }
     if (url.pathname === '/api/pds/predict' && req.method === 'POST') {
       if (!pdsRoleAllowed(req, ['admin','analyst'])) return send(res, 403, { error: 'Prediction access denied.' });
-      return send(res, 501, { error: 'Prediction endpoint requires the Python model service, which is not yet connected.' });
+      let input;
+      try { input = await bodyJson(req); }
+      catch (error) { return send(res, 400, { error: error.message }); }
+      const python = process.env.PYTHON_EXECUTABLE || (process.platform === 'win32' ? 'python' : 'python3');
+      const script = join(APP_DIR, 'data-science', 'predict.py');
+      const child = spawn(python, [script], { cwd: APP_DIR, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      let stdout = '', stderr = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', chunk => { stdout += chunk; });
+      child.stderr.on('data', chunk => { stderr += chunk; });
+      const result = await new Promise(resolveResult => {
+        const timer = setTimeout(() => { child.kill(); resolveResult({ code: null, timedOut: true }); }, 20000);
+        child.on('error', error => { clearTimeout(timer); resolveResult({ code: null, error }); });
+        child.on('close', code => { clearTimeout(timer); resolveResult({ code }); });
+        child.stdin.end(JSON.stringify(input));
+      });
+      if (result.timedOut) return send(res, 504, { error: 'Prediction timed out.' });
+      if (result.error) return send(res, 503, { error: 'Python is unavailable. Install the pinned data-science requirements and set PYTHON_EXECUTABLE if needed.' });
+      let prediction;
+      try { prediction = JSON.parse(stdout); }
+      catch { return send(res, 502, { error: 'Prediction service returned an invalid response.', detail: stderr.slice(0, 500) }); }
+      if (result.code !== 0 || prediction.error) return send(res, 422, { error: prediction.error || 'Prediction failed.' });
+      return send(res, 200, { role, prediction });
     }
     return send(res, 404, { error: 'PDS endpoint not found.' });
   }

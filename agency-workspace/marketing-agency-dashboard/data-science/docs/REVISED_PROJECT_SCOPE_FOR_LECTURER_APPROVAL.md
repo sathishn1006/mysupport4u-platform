@@ -1,9 +1,9 @@
-# Revised Project Scope — Request for Lecturer Approval
+# Revised Project Scope - Request for Lecturer Approval
 
 **Course:** Programming for Data Science  
 **University:** Riga Nordic University  
 **Proposed revised title:** MySupport4U: Data-Driven Analysis of AI-Assisted Task Execution and Completion Outcomes  
-**Approval status:** NOT YET CONFIRMED — this document is a request for approval.
+**Approval status:** NOT YET CONFIRMED - this document is a request for approval.
 
 ## 1. Reason for requesting a scope revision
 

@@ -1,4 +1,4 @@
-# Declaration of Original Work and AI Tool Usage — Draft Template
+# Declaration of Original Work and AI Tool Usage - Draft Template
 
 > Complete and verify this declaration personally before submission. Do not sign or submit statements that are not accurate.
 

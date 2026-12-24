@@ -43,7 +43,8 @@ jobs:
                "agency-workspace/marketing-agency-dashboard/data-science/output/*records*.csv" \
                "agency-workspace/marketing-agency-dashboard/data-science/output/engineered_features.csv" \
                "agency-workspace/marketing-agency-dashboard/data-science/output/cleaned_task_records.csv" \
-               "agency-workspace/marketing-agency-dashboard/data-science/output/task_analytics_dataset.csv"
+               "agency-workspace/marketing-agency-dashboard/data-science/output/task_analytics_dataset.csv" \\
+               "**/__pycache__/*" "**/*.pyc" "**/.pytest_cache/*"
       - name: Upload academic source archive
         if: success()
         uses: actions/upload-artifact@v4

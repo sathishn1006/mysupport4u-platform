@@ -36,6 +36,7 @@ const PUBLIC = join(APP_DIR, 'public');
 const DATA = resolve(process.env.DATA_DIR || join(APP_DIR, 'data'));
 const TASKS = join(DATA, 'tasks.jsonl');
 const CLIENTS = join(DATA, 'client-profiles.json');
+const CHAT_HISTORY = join(DATA, 'chat-history.jsonl');
 
 const PORT = Number(process.env.PORT || process.env.AGENCY_DASHBOARD_PORT || 4173);
 // Share one serialized request queue across every task in this server process.
@@ -153,6 +154,52 @@ async function appTasks() {
   return [...latest.values()];
 }
 
+async function chatHistory() {
+  return (await readJsonl(CHAT_HISTORY)).slice(-100);
+}
+async function saveChatMessage(message) {
+  await appendFile(CHAT_HISTORY, JSON.stringify(message) + '\n', 'utf8');
+}
+function answerFromLedger(question, tasks, employees) {
+  const q = String(question || '').toLowerCase();
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const weekStart = new Date(now); weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7)); weekStart.setHours(0,0,0,0);
+  const isToday = task => String(task.updatedAt || task.createdAt || task.timestamp || '').slice(0,10) === today;
+  const running = tasks.filter(task => ['Running','In Progress'].includes(task.status));
+  const blocked = tasks.filter(task => ['Blocked','Awaiting clarification','Awaiting approval','Partially completed','Failed'].includes(task.status));
+  if (/how many.*(running|currently running)|currently running/.test(q)) {
+    return `There are ${running.length} tasks currently running, based on ${tasks.length} saved task records.\n\n${running.length ? running.map(t => '- '+(t.title || t.description)+' — '+(t.employeeName || t.employee || 'Team') ).join('\n') : 'No running tasks are recorded.'}`;
+  }
+  if (/blocked|why.*(stuck|delay)/.test(q)) {
+    return blocked.length ? 'Tasks requiring attention (from recorded status):\n'+blocked.map(t=>'- '+(t.title||t.description)+' — '+t.status+'. '+(t.error||t.finalReviewError||t.sheetSyncError||'No reason recorded in the ledger.')).join('\n') : 'No blocked or failed tasks are recorded.';
+  }
+  if (/most tasks|completed.*this week|this week.*completed/.test(q)) {
+    const counts = new Map();
+    for (const t of tasks) if (t.status === 'Completed' && Date.parse(t.updatedAt||t.finishedAt||t.createdAt||0) >= weekStart.getTime()) {
+      const names = (t.assignments||[]).map(a=>a.employeeName).filter(Boolean);
+      for (const name of (names.length ? names : [t.employeeName||t.employee||'Unassigned'])) counts.set(name,(counts.get(name)||0)+1);
+    }
+    const ranked=[...counts].sort((a,b)=>b[1]-a[1]);
+    return ranked.length ? 'Completed task assignments this week (counted from saved task records):\n'+ranked.map(([name,count])=>'- '+name+': '+count).join('\n') : 'No completed task assignments are recorded for this week.';
+  }
+  if (/lead|sales team/.test(q)) {
+    const sales=tasks.filter(t=>(t.assignments||[]).some(a=>/sales/i.test(a.employeeName||a.employeeSlug)) || /sales/i.test(t.employeeName||t.employee||''));
+    const todaySales=sales.filter(isToday);
+    const leadEvidence=sales.flatMap(t=>(t.specialistResults||[]).filter(r=>/sales/i.test(r.employeeName||r.employeeSlug||'')).map(r=>r.output||'')).join('\n');
+    return `Sales-related task records today: ${todaySales.length}. Saved sales task records overall: ${sales.length}.\n${leadEvidence ? 'Employee output is available in the task reports; the ledger does not contain a structured verified lead register.' : 'No structured lead records were found. The system cannot claim a lead count without recorded lead entries.'}`;
+  }
+  if (/post|published|platform/.test(q)) {
+    const social=tasks.filter(t=>(t.assignments||[]).some(a=>/social/i.test(a.employeeName||a.employeeSlug)) || /social/i.test(t.employeeName||t.employee||''));
+    const published=social.filter(t=>/published/i.test(JSON.stringify(t.specialistResults||[])+' '+(t.output||'')));
+    return `Social-media task records today: ${social.filter(isToday).length}. Saved social-media tasks overall: ${social.length}.\nPublished-post count: ${published.length} records explicitly mention publishing. Draft creation is not counted as publication. Platform-level publication records are ${published.length ? 'not structured in the ledger and need manual verification' : 'not available'}.`;
+  }
+  if (/employee|team status|how many.*employee/.test(q)) {
+    return employees.map(e=>`${e.name}: ${e.runCount} recorded workspace runs; ${e.workspaceStatus}; ${e.failedRuns} failed run records.`).join('\n');
+  }
+  const done=tasks.filter(t=>t.status==='Completed').length;
+  return `I checked the live task records and employee workspace data. Recorded tasks: ${tasks.length}; completed: ${done}; running: ${running.length}; requiring attention: ${blocked.length}. I can answer questions about running tasks, blocked work, weekly completions, sales records, social-media records, and employee activity. If a metric is not stored as structured data, I will identify it as unavailable rather than estimate it.`;
+}
 async function clientProfiles() {
   return await readSavedClientProfiles();
 }
@@ -411,9 +458,9 @@ async function snapshot() {
     integrations: {
       codex: { ...codex, label: 'Groq AI execution' },
       googleSheets: { ...googleSheetsStatus(), ...(ledgerReadError ? { historyWarning: ledgerReadError } : {}), historyRecords: ledgerTasks.length },
-      dailyEmail: {
-        status: 'Draft only',
-        detail: 'Daily summary can be previewed here. No email sender or schedule is configured.'
+      dailyEmail: googleSheetsStatus().dailyEmail || {
+        status: 'Setup required',
+        detail: 'Deploy the Apps Script update, configure BOSS_EMAIL, and install the daily trigger.'
       }
     }
   };
@@ -1148,6 +1195,43 @@ async function handle(req, res) {
     return send(res, 200, await snapshot());
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/chat') {
+    return send(res, 200, { messages: await chatHistory() });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/chat') {
+    try {
+      const input = await bodyJson(req);
+      const message = String(input.message || '').trim().slice(0, 4000);
+      if (!message) return send(res, 400, { error: 'Enter a message.' });
+      const history = await chatHistory();
+      const userEntry = { id: randomUUID(), role: 'user', content: message, createdAt: new Date().toISOString() };
+      await saveChatMessage(userEntry);
+      const q = message.toLowerCase();
+      let reply;
+      if (/^(assign|create|give)\\b/.test(q) || /assign a new task|create a task/.test(q)) {
+        const description = message.replace(/^(assign|create|give)(\\s+task)?\\s*[:,-]?\\s*/i, '').trim();
+        if (description.length < 8) reply = 'Please describe the task you want assigned, including the employee or team if you have a preference.';
+        else {
+          const task = await createTaskPlan({ description, desiredOutcome: 'Created from the Boss Command Center chat.' });
+          if (task.planningStatus === 'ready' && !task.assumptions?.length) {
+            const started = await startPlannedTask(task.id, false);
+            reply = `Task ${task.id} was created and started. Status: ${started.status}. Assigned team: ${(started.assignments||[]).map(a=>a.employeeName).join(', ')}. Follow it in My Results.`;
+          } else {
+            reply = `Task ${task.id} was created for review. Status: ${task.status}. ${(task.clarificationQuestions||[]).join(' ')} Review it in Start a task / My Results before execution.`;
+          }
+        }
+      } else {
+        const [snap, employees] = await Promise.all([snapshot(), getEmployees()]);
+        reply = answerFromLedger(message, snap.tasks, employees);
+      }
+      const assistantEntry = { id: randomUUID(), role: 'assistant', content: reply, createdAt: new Date().toISOString() };
+      await saveChatMessage(assistantEntry);
+      return send(res, 200, { user: userEntry, assistant: assistantEntry });
+    } catch (error) {
+      return send(res, 400, { error: error.message || 'Could not process this chat message.' });
+    }
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/clients') {
     return send(res, 200, { clients: await clientProfiles() });
   }
@@ -1175,12 +1259,27 @@ async function handle(req, res) {
       if (!contribution || !String(contribution.output || contribution.rawOutput || '').trim()) return send(res, 404, { error: 'No saved output is available for this employee.' });
       content = String(contribution.output || contribution.rawOutput); suffix = String(contribution.employeeSlug || employeeSlug).replace(/[^a-z0-9-]/gi, '-'); title = contribution.employeeName || 'Employee contribution';
     } else { content = String(task.consolidatedOutput || task.output || '').trim(); if (!content) return send(res, 404, { error: 'This task has no saved consolidated report.' }); }
-    const pdf = makeTaskPdf('# '+title+'\\n\\n'+content);
+    const pdf = makeTaskPdf('# '+title+'\n\n'+content);
     const safeId = taskId.replace(/[^a-z0-9-]/gi, '').slice(0, 40) || 'task';
     const filename = 'mysupport4u-' + safeId + '-' + suffix + '.pdf';
     res.writeHead(200, { 'Content-Type':'application/pdf', 'Content-Disposition':'attachment; filename="'+filename+'"', 'Content-Length':pdf.length, 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff' });
     return res.end(pdf);
   }
+  if (req.method === 'GET' && url.pathname === '/api/reports/export.csv') {
+    const data = await snapshot();
+    const columns = ['Task ID','Created At','Updated At','Assigned Employees','Task Description','Priority','Status','Completion Time','Output Available','Source'];
+    const cell = value => '"' + String(value ?? '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ') + '"';
+    const rows = data.tasks.map(task => [
+      task.id, task.createdAt || task.timestamp, task.updatedAt,
+      (task.assignments || []).map(a => a.employeeName).join('; ') || task.employeeName || task.employee,
+      task.title || task.description, task.priority || 'Not recorded', task.status,
+      task.finishedAt || '', Boolean(task.consolidatedOutput || task.output), task.source || 'Dashboard'
+    ]);
+    const body = [columns, ...rows].map(row => row.map(cell).join(',')).join('\n');
+    res.writeHead(200, { 'Content-Type':'text/csv; charset=utf-8', 'Content-Disposition':'attachment; filename="mysupport4u-task-register.csv"', 'Cache-Control':'private, no-store' });
+    return res.end('\uFEFF' + body);
+  }
+
   if (
     req.method === 'GET' &&
     url.pathname.startsWith('/api/reports/')

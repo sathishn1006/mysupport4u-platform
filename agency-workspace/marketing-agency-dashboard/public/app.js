@@ -296,6 +296,11 @@ function renderEmployees(filter = '') {
   const list = state.employees.filter(e =>
     (e.name + ' ' + e.role).toLowerCase().includes(filter.toLowerCase())
   );
+  const today = new Date().toISOString().slice(0,10);
+  const employeeTodayCount = employee => (state.tasks || []).filter(t =>
+    String(t.updatedAt || t.createdAt || t.timestamp || '').slice(0,10) === today &&
+    ((t.assignments || []).some(a => a.employeeSlug === employee.slug) || t.employeeSlug === employee.slug)
+  ).length;
 
   byId('view-employees').innerHTML = `
     ${pageHead('TEAM', 'AI Employees', 'All eight roles and routine instructions are available for dashboard task routing. Personal workspaces and scheduled runs require a separate installation on your own machine.')}
@@ -312,7 +317,7 @@ function renderEmployees(filter = '') {
           </div>
           <p>${esc(e.responsibilities || 'Configured employee role with scheduled routines.')}</p>
           <div class="employee-card-bottom">
-            <span>${e.routines.length} configured routines</span>
+            <span>${e.routines.length} routines · ${employeeTodayCount(e)} task records today · ${e.runCount} workspace runs</span>
             <div class="employee-statuses">
               ${statusPill(e.dashboardStatus || e.status)}
               ${statusPill(`Workspace ${e.workspaceStatus || 'Not installed'}`)}
@@ -614,7 +619,7 @@ function renderReports() {
       (t.specialistResults || []).some(r => String(r.output || r.rawOutput || '').trim()))
   );
   byId('view-reports').innerHTML = `
-    ${pageHead('YOUR DELIVERABLES', 'Reports and downloads', 'Download the actual work produced by your AI team. Each task includes its consolidated report and available employee contributions.')}
+    <div class="page-head"><div><div class="eyebrow">YOUR DELIVERABLES</div><h1>Reports and downloads</h1><p>Download actual task outputs and the live task register.</p></div><a class="primary" href="/api/reports/export.csv">Export task register CSV</a></div>
     <div class="report-list">
       ${generated.map(t => {
         const reportUrl = '/api/tasks/' + encodeURIComponent(t.id) + '/download';
@@ -739,6 +744,43 @@ function renderManager() {
     </div>`;
 }
 
+async function renderChat() {
+  const view = byId('view-chat');
+  view.innerHTML = `
+    ${pageHead('BOSS COMMAND CENTRE', 'Chat with your Project Manager', 'Ask about live task records and employee activity. Answers are grounded in the saved ledger and workspace data.')}
+    <div class="card" style="max-width:900px">
+      <div id="chat-messages" class="chat-messages" aria-live="polite"><p class="muted">Loading saved conversation…</p></div>
+      <form id="boss-chat-form" class="chat-compose">
+        <textarea id="boss-chat-input" rows="3" maxlength="4000" placeholder="Ask: How many tasks are currently running? Which tasks are blocked and why?"></textarea>
+        <button class="primary" type="submit">Send message</button>
+      </form>
+      <p class="helper">Try: “How many tasks are currently running?”, “Which tasks are blocked, and why?”, or “Assign a new task: write three LinkedIn posts about our service.”</p>
+    </div>`;
+  const target = byId('chat-messages');
+  const paint = messages => {
+    target.innerHTML = messages.length ? messages.map(m => `<div class="chat-message ${m.role === 'user' ? 'chat-user' : 'chat-assistant'}"><strong>${m.role === 'user' ? 'You' : 'Project Manager'}</strong><div>${friendlyMarkdown(m.content)}</div><small>${esc(fmtDate(m.createdAt))}</small></div>`).join('') : '<p class="muted">No messages yet. Ask your Project Manager a question.</p>';
+    target.scrollTop = target.scrollHeight;
+  };
+  try { const data = await api('/api/chat'); paint(data.messages || []); }
+  catch (error) { target.textContent = error.message; }
+  const form = byId('boss-chat-form');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = byId('boss-chat-input');
+    const message = input.value.trim();
+    if (!message) return;
+    const button = form.querySelector('button');
+    button.disabled = true; button.textContent = 'Checking records…';
+    try {
+      const result = await api('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message}) });
+      const data = await api('/api/chat'); paint(data.messages || []);
+      input.value = '';
+      if (/task .*created and started/i.test(result.assistant.content)) refreshState();
+    } catch (error) { showBanner(error.message, 'error'); }
+    finally { button.disabled = false; button.textContent = 'Send message'; }
+  });
+}
+
 function renderIntegrations() {
   byId('view-integrations').innerHTML = `
     ${pageHead('CONNECTIONS', 'Integrations', 'Verified configuration status. Credentials are never returned to the browser.')}
@@ -772,6 +814,7 @@ function render() {
   renderMonitor();
   renderReports();
   renderManager();
+  renderChat();
   renderIntegrations();
 }
 
@@ -1133,6 +1176,7 @@ function route() {
     monitor: 'Task monitor',
     reports: 'Reports',
     manager: 'Project manager',
+    chat: 'Boss chat',
     integrations: 'Integrations'
   })[id] || 'Dashboard';
 }

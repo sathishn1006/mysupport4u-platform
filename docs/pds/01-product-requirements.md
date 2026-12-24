@@ -1,6 +1,6 @@
-# Product Requirements Document — MySupport4U Task Analytics
+# Product Requirements Document - MySupport4U Task Analytics
 
-**Project:** MySupport4U AI Marketing Agency — Programming for Data Science extension  
+**Project:** MySupport4U AI Marketing Agency - Programming for Data Science extension  
 **Status:** Academic development branch; implementation and clean-machine verification in progress.
 
 ## 1. Problem statement

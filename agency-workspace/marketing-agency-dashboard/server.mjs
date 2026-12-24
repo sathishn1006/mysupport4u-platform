@@ -29,6 +29,7 @@ import { pdsRoleForRequest, pdsRoleAllowed } from './pds-auth.mjs';
 import {
   normalizeTaskLifecycle, recordTaskApproval, taskNeedsApproval, transitionTask
 } from './task-lifecycle.mjs';
+import { answerLatestCompletedTask } from './chat-answers.mjs';
 
 const APP_DIR = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(APP_DIR, '..', '..');
@@ -167,6 +168,8 @@ function answerFromLedger(question, tasks, employees) {
   const today = now.toISOString().slice(0, 10);
   const weekStart = new Date(now); weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7)); weekStart.setHours(0,0,0,0);
   const isToday = task => String(task.updatedAt || task.createdAt || task.timestamp || '').slice(0,10) === today;
+  const latestCompletedAnswer = answerLatestCompletedTask(question, tasks);
+  if (latestCompletedAnswer) return latestCompletedAnswer;
   const running = tasks.filter(task => ['Running','In Progress'].includes(task.status));
   const blocked = tasks.filter(task => ['Blocked','Awaiting clarification','Awaiting approval','Partially completed','Failed'].includes(task.status));
   if (/how many.*(running|currently running)|currently running/.test(q)) {

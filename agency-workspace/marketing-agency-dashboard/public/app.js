@@ -296,6 +296,11 @@ function renderEmployees(filter = '') {
   const list = state.employees.filter(e =>
     (e.name + ' ' + e.role).toLowerCase().includes(filter.toLowerCase())
   );
+  const today = new Date().toISOString().slice(0,10);
+  const employeeTodayCount = employee => (state.tasks || []).filter(t =>
+    String(t.updatedAt || t.createdAt || t.timestamp || '').slice(0,10) === today &&
+    ((t.assignments || []).some(a => a.employeeSlug === employee.slug) || t.employeeSlug === employee.slug)
+  ).length;
 
   byId('view-employees').innerHTML = `
     ${pageHead('TEAM', 'AI Employees', 'All eight roles and routine instructions are available for dashboard task routing. Personal workspaces and scheduled runs require a separate installation on your own machine.')}
@@ -312,7 +317,7 @@ function renderEmployees(filter = '') {
           </div>
           <p>${esc(e.responsibilities || 'Configured employee role with scheduled routines.')}</p>
           <div class="employee-card-bottom">
-            <span>${e.routines.length} configured routines</span>
+            <span>${e.routines.length} routines · ${employeeTodayCount(e)} task records today · ${e.runCount} workspace runs</span>
             <div class="employee-statuses">
               ${statusPill(e.dashboardStatus || e.status)}
               ${statusPill(`Workspace ${e.workspaceStatus || 'Not installed'}`)}
@@ -614,7 +619,7 @@ function renderReports() {
       (t.specialistResults || []).some(r => String(r.output || r.rawOutput || '').trim()))
   );
   byId('view-reports').innerHTML = `
-    ${pageHead('YOUR DELIVERABLES', 'Reports and downloads', 'Download the actual work produced by your AI team. Each task includes its consolidated report and available employee contributions.')}
+    <div class="page-head"><div><div class="eyebrow">YOUR DELIVERABLES</div><h1>Reports and downloads</h1><p>Download actual task outputs and the live task register.</p></div><a class="primary" href="/api/reports/export.csv">Export task register CSV</a></div>
     <div class="report-list">
       ${generated.map(t => {
         const reportUrl = '/api/tasks/' + encodeURIComponent(t.id) + '/download';

@@ -2,8 +2,8 @@
  * MySupport4U Task Ledger endpoint.
  * Configure SPREADSHEET_ID, SHEET_TAB, and SHARED_SECRET in Apps Script
  * Project Settings > Script properties. Do not put credentials in this file.
- * The first four sheet columns remain visible. Column E stores the task ID
- * and is hidden when the first real task starts.
+ * Visible task fields are stored in columns A-D. Hidden columns E-F retain
+ * the stable task ID and complete task snapshot for dashboard analytics.
  */
 function doPost(e) {
   try {
@@ -28,6 +28,7 @@ function doPost(e) {
     try {
       var sheet = openLedger(properties);
       ensureTaskIdColumn(sheet);
+      ensureSnapshotColumn(sheet);
       return operation === 'create' ? createRecord(sheet, input) : updateRecord(sheet, input);
     } finally {
       lock.releaseLock();
@@ -76,6 +77,11 @@ function listRecords(properties) {
       taskId: idCol >= 0 && cells[idCol] ? cells[idCol] : 'ledger-row-' + (row + 1),
       executionDetail: detailCol >= 0 ? cells[detailCol] || '' : ''
     });
+    var snapshotCol = column(['task snapshot']);
+    if (snapshotCol >= 0 && cells[snapshotCol]) {
+      try { tasks[tasks.length - 1] = Object.assign(tasks[tasks.length - 1], JSON.parse(cells[snapshotCol])); }
+      catch (ignored) { tasks[tasks.length - 1].snapshotWarning = 'Saved task snapshot could not be parsed.'; }
+    }
   }
   tasks.reverse();
   return jsonResponse({ ok: true, tasks: tasks, detail: 'Task history loaded from the Google Sheets ledger.' });
@@ -91,6 +97,8 @@ function validateLedger(properties) {
     }
   }
   var idHeader = sheet.getMaxColumns() >= 5 ? sheet.getRange(1, 5).getDisplayValue() : '';
+  var snapshotHeader = sheet.getMaxColumns() >= 6 ? sheet.getRange(1, 6).getDisplayValue() : '';
+  if (snapshotHeader && snapshotHeader !== 'Task Snapshot') return jsonResponse({ ok:false, error:'Column F is already in use. No sheet changes were made.' });
   if (idHeader && idHeader !== 'Internal Task ID') {
     return jsonResponse({ ok: false, error: 'Column E is already in use. No sheet changes were made.' });
   }
@@ -100,7 +108,9 @@ function validateLedger(properties) {
   return jsonResponse({
     ok: true,
     detail: 'Apps Script endpoint can read the configured Task Ledger. No sheet cells or formatting were changed.',
-    taskIdColumn: idHeader === 'Internal Task ID' ? 'present' : 'will be initialized on the first real task'
+    taskIdColumn: idHeader === 'Internal Task ID' ? 'present' : 'will be initialized on the first real task',
+    taskSnapshotColumn: snapshotHeader === 'Task Snapshot' ? 'present' : 'will be initialized on the first real task',
+    dailyEmail: { recipientConfigured: Boolean(properties.getProperty('BOSS_EMAIL')), triggerInstalled: ScriptApp.getProjectTriggers().some(function(t){ return t.getHandlerFunction() === 'sendDailyAgencySummary'; }) }
   });
 }
 
@@ -140,6 +150,14 @@ function ensureTaskIdColumn(sheet) {
   sheet.hideColumns(5);
 }
 
+function ensureSnapshotColumn(sheet) {
+  if (sheet.getMaxColumns() < 6) sheet.insertColumnAfter(sheet.getMaxColumns());
+  var header = sheet.getRange(1, 6).getDisplayValue();
+  if (header && header !== 'Task Snapshot') throw new Error('Column F is already in use. No row was written.');
+  if (!header) sheet.getRange(1, 6).setValue('Task Snapshot');
+  sheet.hideColumns(6);
+}
+
 function hasColumnFiveData(sheet) {
   if (sheet.getMaxColumns() < 5 || sheet.getLastRow() < 2) return false;
   return sheet.getRange(2, 5, sheet.getLastRow() - 1, 1).getDisplayValues().some(function (row) { return row[0] !== ''; });
@@ -163,8 +181,10 @@ function createRecord(sheet, input) {
     return jsonResponse({ ok: true, duplicate: true, row: existingRow, detail: 'Existing task row reused. No duplicate was added.' });
   }
   var row = Math.max(sheet.getLastRow() + 1, 2);
-  sheet.getRange(row, 1, 1, 5).setValues([[
-    String(input.timestamp), String(input.agentName), String(input.taskPerformed), 'Running', String(input.taskId)
+  var snapshot = JSON.stringify(input.taskSnapshot || {});
+  if (snapshot.length > 49000) throw new Error('Task snapshot exceeds the Google Sheets cell limit.');
+  sheet.getRange(row, 1, 1, 6).setValues([[
+    String(input.timestamp), String(input.agentName), String(input.taskPerformed), 'Running', String(input.taskId), snapshot
   ]]);
   return jsonResponse({ ok: true, duplicate: false, row: row, detail: 'Task row created.' });
 }
@@ -177,6 +197,9 @@ function updateRecord(sheet, input) {
     throw new Error('Task ID and task details do not match the existing row.');
   }
   sheet.getRange(row, 4).setValue(String(input.outputStatus));
+  var snapshot = JSON.stringify(input.taskSnapshot || {});
+  if (snapshot.length > 49000) throw new Error('Task snapshot exceeds the Google Sheets cell limit.');
+  sheet.getRange(row, 6).setValue(snapshot);
   return jsonResponse({ ok: true, row: row, detail: 'Existing task row updated.' });
 }
 
@@ -195,4 +218,64 @@ function jsonResponse(value) {
 function safeError(error) {
   var message = String(error && error.message || 'Request failed.');
   return message.slice(0, 240);
+}
+
+
+/**
+ * Run once manually after setting BOSS_EMAIL in Script Properties.
+ * Installs one daily trigger; repeated runs replace the previous trigger.
+ */
+function installDailyEmailTrigger() {
+  var props = PropertiesService.getScriptProperties();
+  var recipient = String(props.getProperty('BOSS_EMAIL') || '').trim();
+  if (!recipient || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)) {
+    throw new Error('Set a valid BOSS_EMAIL in Script Properties first.');
+  }
+  ScriptApp.getProjectTriggers().forEach(function(trigger) {
+    if (trigger.getHandlerFunction() === 'sendDailyAgencySummary') ScriptApp.deleteTrigger(trigger);
+  });
+  var hour = Number(props.getProperty('DAILY_EMAIL_HOUR') || 8);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) hour = 8;
+  ScriptApp.newTrigger('sendDailyAgencySummary').timeBased().everyDays(1).atHour(hour).create();
+  return 'Daily agency summary trigger installed.';
+}
+
+function sendDailyAgencySummary() {
+  var props = PropertiesService.getScriptProperties();
+  var recipient = String(props.getProperty('BOSS_EMAIL') || '').trim();
+  if (!recipient) throw new Error('BOSS_EMAIL is not configured.');
+  var sheet = openLedger(props);
+  var lastRow = sheet.getLastRow();
+  var records = lastRow < 2 ? [] : sheet.getRange(2, 1, lastRow - 1, Math.max(6, sheet.getLastColumn())).getDisplayValues();
+  var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  var todayTasks = [];
+  records.forEach(function(row) {
+    var date = String(row[0] || '').slice(0,10);
+    if (date === today) {
+      var snapshot = {};
+      try { snapshot = JSON.parse(row[5] || '{}'); } catch (ignored) {}
+      todayTasks.push({ agent: row[1], task: row[2], status: row[3], snapshot: snapshot });
+    }
+  });
+  var counts = { Completed:0, Running:0, Blocked:0, Failed:0, 'Partially completed':0 };
+  todayTasks.forEach(function(item) { if (counts[item.status] !== undefined) counts[item.status]++; });
+  var body = [
+    'MySupport4U AI Marketing Agency — Daily status',
+    'Date: ' + today,
+    'Tasks recorded today: ' + todayTasks.length,
+    'Completed: ' + counts.Completed,
+    'In progress: ' + counts.Running,
+    'Blocked: ' + counts.Blocked,
+    'Partially completed: ' + counts['Partially completed'],
+    'Failed: ' + counts.Failed,
+    '',
+    'Task details:',
+    todayTasks.length ? todayTasks.map(function(item) {
+      return '- ' + item.agent + ' | ' + item.status + ' | ' + item.task;
+    }).join('\\n') : 'No tasks were recorded today.',
+    '',
+    'This email is generated from the connected Task Ledger. Missing structured KPI data is not estimated.'
+  ].join('\\n');
+  MailApp.sendEmail(recipient, 'MySupport4U daily agency report — ' + today, body);
+  return 'Daily report sent to configured Boss email.';
 }

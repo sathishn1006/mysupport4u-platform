@@ -3,6 +3,10 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import sys
+
+DATA_SCIENCE_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(DATA_SCIENCE_DIR))
 
 from pipeline import MODEL_FEATURES, load_tasks, train_if_ready
 

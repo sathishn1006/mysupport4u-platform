@@ -1224,8 +1224,8 @@ async function handle(req, res) {
             task_id: id,
             created_at: String(task.createdAt || task.timestamp || ''),
             status,
-            priority: String(task.priority || 'unknown'),
-            description_words: description.trim() ? description.trim().split(/\\s+/).length : 0,
+            priority: String(task.priority || task.taskSnapshot?.priority || 'Not recorded'),
+            description_words: description.trim() ? description.trim().split(/\s+/).length : 0,
             assignment_count: assignments.length,
             employee_count: new Set(assignments.map(a => String(a.employeeSlug || a.employeeName || '')).filter(Boolean)).size
           });

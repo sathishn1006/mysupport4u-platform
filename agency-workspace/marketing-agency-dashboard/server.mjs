@@ -25,6 +25,7 @@ import { assertGroqRequestBudget, compactPromptText } from './groq-budget.mjs';
 import { createGroqRequestQueue, groqRetryDelayMs } from './groq-request-queue.mjs';
 import { generateSocialCalendar, isSocialCalendarTask, isSocialCalendarWorkflow } from './social-calendar-generation.mjs';
 import { dashboardHost, dashboardRequestAuthorized } from './security.mjs';
+import { pdsRoleForRequest, pdsRoleAllowed } from './pds-auth.mjs';
 import {
   normalizeTaskLifecycle, recordTaskApproval, taskNeedsApproval, transitionTask
 } from './task-lifecycle.mjs';
@@ -1183,12 +1184,41 @@ function makeTaskPdf(markdown) {
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 
-  if (!dashboardRequestAuthorized(req)) {
+  if (!dashboardRequestAuthorized(req) && !pdsRoleForRequest(req)) {
     res.writeHead(401, {
       'WWW-Authenticate': 'Basic realm="MySupport4U Agency", charset="UTF-8"',
       'Cache-Control': 'no-store'
     });
     return res.end('Authentication required.');
+  }
+
+  // PDS analytics endpoints: separate Admin and Analyst credentials.
+  if (url.pathname.startsWith('/api/pds/')) {
+    const role = pdsRoleForRequest(req);
+    if (!role) return send(res, 401, { error: 'PDS credentials required.' });
+    if (url.pathname === '/api/pds/summary' && req.method === 'GET') {
+      const reportPath = join(APP_DIR, 'data-science', 'output', 'analysis_report.json');
+      if (!existsSync(reportPath)) return send(res, 503, { error: 'Analytics report is not installed yet.' });
+      const report = JSON.parse(await readFile(reportPath, 'utf8'));
+      return send(res, 200, { role, report });
+    }
+    if (url.pathname === '/api/pds/tasks' && req.method === 'GET') {
+      const csvPath = join(APP_DIR, 'data-science', 'output', 'task_analytics_dataset.csv');
+      if (!existsSync(csvPath)) return send(res, 503, { error: 'Analytics dataset is not installed yet.' });
+      const csv = await readFile(csvPath, 'utf8');
+      const [header, ...lines] = csv.trim().split(/\\r?\\n/);
+      const keys = header.split(',');
+      const rows = lines.map(line => {
+        const cells = line.match(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g) || [];
+        return Object.fromEntries(keys.map((key, i) => [key, (cells[i] || '').replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"')]));
+      });
+      return send(res, 200, { role, tasks: rows.slice(0, 250) });
+    }
+    if (url.pathname === '/api/pds/predict' && req.method === 'POST') {
+      if (!pdsRoleAllowed(req, ['admin','analyst'])) return send(res, 403, { error: 'Prediction access denied.' });
+      return send(res, 501, { error: 'Prediction endpoint requires the Python model service, which is not yet connected.' });
+    }
+    return send(res, 404, { error: 'PDS endpoint not found.' });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/state') {

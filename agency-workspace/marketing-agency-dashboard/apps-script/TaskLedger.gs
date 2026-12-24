@@ -2,8 +2,8 @@
  * MySupport4U Task Ledger endpoint.
  * Configure SPREADSHEET_ID, SHEET_TAB, and SHARED_SECRET in Apps Script
  * Project Settings > Script properties. Do not put credentials in this file.
- * Visible task fields are stored in columns A-D. Hidden columns E-F retain
- * the stable task ID and complete task snapshot for dashboard analytics.
+ * Visible task fields are stored in columns A-D. Column E stores the task ID.
+ * Snapshot data is stored in either legacy column F or the existing F-I chunks.
  */
 function doPost(e) {
   try {
@@ -77,9 +77,9 @@ function listRecords(properties) {
       taskId: idCol >= 0 && cells[idCol] ? cells[idCol] : 'ledger-row-' + (row + 1),
       executionDetail: detailCol >= 0 ? cells[detailCol] || '' : ''
     });
-    var snapshotCol = column(['task snapshot']);
-    if (snapshotCol >= 0 && cells[snapshotCol]) {
-      try { tasks[tasks.length - 1] = Object.assign(tasks[tasks.length - 1], JSON.parse(cells[snapshotCol])); }
+    var snapshotText = readSnapshotFromCells(cells, headers);
+    if (snapshotText) {
+      try { tasks[tasks.length - 1] = Object.assign(tasks[tasks.length - 1], JSON.parse(snapshotText)); }
       catch (ignored) { tasks[tasks.length - 1].snapshotWarning = 'Saved task snapshot could not be parsed.'; }
     }
   }
@@ -97,9 +97,8 @@ function validateLedger(properties) {
     }
   }
   var idHeader = sheet.getMaxColumns() >= 5 ? sheet.getRange(1, 5).getDisplayValue() : '';
-  var snapshotHeader = sheet.getMaxColumns() >= 6 ? sheet.getRange(1, 6).getDisplayValue() : '';
-  if (snapshotHeader && snapshotHeader !== 'Task Snapshot') return jsonResponse({ ok:false, error:'Column F is already in use. No sheet changes were made.' });
-  if (!snapshotHeader && hasColumnSixData(sheet)) return jsonResponse({ ok:false, error:'Column F contains data but has no task snapshot header. No sheet changes were made.' });
+  var snapshotLayout = getSnapshotLayout(sheet);
+  if (!snapshotLayout.ok) return jsonResponse({ ok:false, error:snapshotLayout.error });
   if (idHeader && idHeader !== 'Internal Task ID') {
     return jsonResponse({ ok: false, error: 'Column E is already in use. No sheet changes were made.' });
   }
@@ -108,9 +107,9 @@ function validateLedger(properties) {
   }
   return jsonResponse({
     ok: true,
-    detail: 'Apps Script endpoint can read the configured Task Ledger. No sheet cells or formatting were changed.',
+    detail: 'Apps Script endpoint can read the configured Task Ledger. Existing snapshot columns F-I are recognised; no sheet cells or formatting were changed.',
     taskIdColumn: idHeader === 'Internal Task ID' ? 'present' : 'will be initialized on the first real task',
-    taskSnapshotColumn: snapshotHeader === 'Task Snapshot' ? 'present' : 'will be initialized on the first real task',
+    taskSnapshotColumn: snapshotLayout.mode,
     dailyEmail: { recipientConfigured: Boolean(properties.getProperty('BOSS_EMAIL')), triggerInstalled: ScriptApp.getProjectTriggers().some(function(t){ return t.getHandlerFunction() === 'sendDailyAgencySummary'; }) }
   });
 }
@@ -151,13 +150,49 @@ function ensureTaskIdColumn(sheet) {
   sheet.hideColumns(5);
 }
 
+function getSnapshotLayout(sheet) {
+  var maxColumns = sheet.getMaxColumns();
+  var headers = maxColumns >= 9 ? sheet.getRange(1, 6, 1, 4).getDisplayValues()[0] : [];
+  var expectedChunks = ['Task Snapshot 1', 'Task Snapshot 2', 'Task Snapshot 3', 'Task Snapshot 4'];
+  if (headers.length === 4 && expectedChunks.every(function(h, i) { return String(headers[i] || '').trim() === h; })) {
+    return { ok: true, mode: 'existing four-column snapshot layout (F-I)', columns: [6, 7, 8, 9] };
+  }
+  var header = maxColumns >= 6 ? String(sheet.getRange(1, 6).getDisplayValue() || '').trim() : '';
+  if (header === 'Task Snapshot') return { ok: true, mode: 'legacy single-column snapshot (F)', columns: [6] };
+  if (!header && !hasColumnSixData(sheet)) return { ok: true, mode: 'will initialize a single snapshot column on first task', columns: [6] };
+  return { ok: false, error: 'Snapshot columns F-I have an unrecognised layout. No sheet changes were made.' };
+}
+
 function ensureSnapshotColumn(sheet) {
-  if (sheet.getMaxColumns() < 6) sheet.insertColumnAfter(sheet.getMaxColumns());
-  var header = sheet.getRange(1, 6).getDisplayValue();
-  if (header && header !== 'Task Snapshot') throw new Error('Column F is already in use. No row was written.');
-  if (!header && hasColumnSixData(sheet)) throw new Error('Column F contains data but has no task snapshot header. No row was written.');
+  var layout = getSnapshotLayout(sheet);
+  if (!layout.ok) throw new Error(layout.error);
+  if (layout.columns.length === 4) return;
+  if (sheet.getMaxColumns() < 6) sheet.insertColumnsAfter(sheet.getMaxColumns(), 6 - sheet.getMaxColumns());
+  var header = String(sheet.getRange(1, 6).getDisplayValue() || '').trim();
   if (!header) sheet.getRange(1, 6).setValue('Task Snapshot');
   sheet.hideColumns(6);
+}
+
+function writeSnapshot(sheet, row, snapshot) {
+  var layout = getSnapshotLayout(sheet);
+  if (!layout.ok) throw new Error(layout.error);
+  if (snapshot.length > 190000) throw new Error('Task snapshot exceeds the supported four-cell storage limit.');
+  if (layout.columns.length === 4) {
+    var chunks = [snapshot.slice(0, 45000), snapshot.slice(45000, 90000), snapshot.slice(90000, 135000), snapshot.slice(135000, 180000)];
+    sheet.getRange(row, 6, 1, 4).setValues([chunks]);
+  } else {
+    if (snapshot.length > 49000) throw new Error('Task snapshot exceeds the Google Sheets single-cell limit.');
+    sheet.getRange(row, 6).setValue(snapshot);
+  }
+}
+
+function readSnapshotFromCells(cells, headers) {
+  var start = headers.indexOf('task snapshot 1');
+  if (start >= 0 && headers[start + 1] === 'task snapshot 2' && headers[start + 2] === 'task snapshot 3' && headers[start + 3] === 'task snapshot 4') {
+    return cells.slice(start, start + 4).join('');
+  }
+  var legacy = headers.indexOf('task snapshot');
+  return legacy >= 0 ? String(cells[legacy] || '') : '';
 }
 
 function hasColumnSixData(sheet) {
@@ -189,10 +224,20 @@ function createRecord(sheet, input) {
   }
   var row = Math.max(sheet.getLastRow() + 1, 2);
   var snapshot = JSON.stringify(input.taskSnapshot || {});
-  if (snapshot.length > 49000) throw new Error('Task snapshot exceeds the Google Sheets cell limit.');
-  sheet.getRange(row, 1, 1, 6).setValues([[
-    String(input.timestamp), String(input.agentName), String(input.taskPerformed), 'Running', String(input.taskId), snapshot
-  ]]);
+  var layout = getSnapshotLayout(sheet);
+  if (!layout.ok) throw new Error(layout.error);
+  if (layout.columns.length === 4) {
+    var chunks = [snapshot.slice(0,45000),snapshot.slice(45000,90000),snapshot.slice(90000,135000),snapshot.slice(135000,180000)];
+    sheet.getRange(row, 1, 1, 9).setValues([[
+      String(input.timestamp), String(input.agentName), String(input.taskPerformed), 'Running', String(input.taskId),
+      chunks[0], chunks[1], chunks[2], chunks[3]
+    ]]);
+  } else {
+    if (snapshot.length > 49000) throw new Error('Task snapshot exceeds the Google Sheets single-cell limit.');
+    sheet.getRange(row, 1, 1, 6).setValues([[
+      String(input.timestamp), String(input.agentName), String(input.taskPerformed), 'Running', String(input.taskId), snapshot
+    ]]);
+  }
   return jsonResponse({ ok: true, duplicate: false, row: row, detail: 'Task row created.' });
 }
 
@@ -205,8 +250,7 @@ function updateRecord(sheet, input) {
   }
   sheet.getRange(row, 4).setValue(String(input.outputStatus));
   var snapshot = JSON.stringify(input.taskSnapshot || {});
-  if (snapshot.length > 49000) throw new Error('Task snapshot exceeds the Google Sheets cell limit.');
-  sheet.getRange(row, 6).setValue(snapshot);
+  writeSnapshot(sheet, row, snapshot);
   return jsonResponse({ ok: true, row: row, detail: 'Existing task row updated.' });
 }
 
@@ -260,7 +304,11 @@ function sendDailyAgencySummary() {
     var date = String(row[0] || '').slice(0,10);
     if (date === today) {
       var snapshot = {};
-      try { snapshot = JSON.parse(row[5] || '{}'); } catch (ignored) {}
+      try {
+        var rowHeaders = sheet.getRange(1, 1, 1, Math.max(6, sheet.getLastColumn())).getDisplayValues()[0].map(function(v){ return String(v || '').trim().toLowerCase(); });
+        var snapshotText = readSnapshotFromCells(row, rowHeaders);
+        snapshot = JSON.parse(snapshotText || '{}');
+      } catch (ignored) {}
       todayTasks.push({ agent: row[1], task: row[2], status: row[3], snapshot: snapshot });
     }
   });

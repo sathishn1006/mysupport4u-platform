@@ -1040,6 +1040,17 @@ async function retryFailedTask(taskId) {
     if (!Array.isArray(task.assignments) || !task.assignments.length) {
       throw new Error('This task history entry does not contain its approved assignments, so it cannot be retried. Create a new task after preserving the available results.');
     }
+    // Earlier versions incorrectly marked a deterministic fallback as a successful
+    // Project Manager review. Allow that exact legacy state to retry only the PM review,
+    // preserving every successful employee result and avoiding paid specialist reruns.
+    const legacyFallbackReview = task.finalReviewMode === 'deterministic_fallback' &&
+      task.status === 'Completed';
+    if (legacyFallbackReview) {
+      task.finalReviewStatus = 'Failed';
+      task.finalReviewError = 'Previous version used a deterministic fallback instead of a real Project Manager review.';
+      transitionTask(task, 'Partially completed', { reason: 'Reopening legacy task because its Project Manager review was only a deterministic fallback.' });
+      await persist(task);
+    }
     if (!['Partially completed', 'Failed'].includes(task.status) || (!task.specialistResults?.some(result => result.status === 'Failed') && task.finalReviewStatus !== 'Failed')) {
       throw new Error('This task has no failed specialist available for retry.');
     }

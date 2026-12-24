@@ -35,7 +35,7 @@ jobs:
       - name: Build privacy-filtered academic source archive
         if: success()
         run: |
-          find . -type d \\( -name __pycache__ -o -name .pytest_cache \\) -prune -exec rm -rf {} +
+          find . -type d -name __pycache__ -prune -exec rm -rf {} +; find . -type d -name .pytest_cache -prune -exec rm -rf {} +
           zip -r /tmp/MySupport4U_PDS_Academic_Source.zip . \
             -x ".git/*" "*/.git/*" ".env" "*/.env" "*.env" \
                "local-data/*" "*/local-data/*" \
@@ -44,7 +44,7 @@ jobs:
                "agency-workspace/marketing-agency-dashboard/data-science/output/*records*.csv" \
                "agency-workspace/marketing-agency-dashboard/data-science/output/engineered_features.csv" \
                "agency-workspace/marketing-agency-dashboard/data-science/output/cleaned_task_records.csv" \
-               "agency-workspace/marketing-agency-dashboard/data-science/output/task_analytics_dataset.csv" \
+               "agency-workspace/marketing-agency-dashboard/data-science/output/task_analytics_dataset.csv"
       - name: Upload academic source archive
         if: success()
         uses: actions/upload-artifact@v4

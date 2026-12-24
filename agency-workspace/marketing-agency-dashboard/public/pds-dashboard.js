@@ -42,7 +42,8 @@ async function init(){
   $('metrics').innerHTML=metric('Unique tasks',d.total_unique_tasks??'—')+metric('Completed',counts.completed??0)+metric('Unsuccessful',unsuccessful)+metric('Median description words',d.median_description_words??'Not calculated');
   $('dataset-quality').innerHTML='<div class="quality-grid">'+metric('Labelled tasks',m.labelled_tasks??0)+metric('Training / test classes','Success '+(m.class_counts?.['1']??0)+' · Other '+(m.class_counts?.['0']??0))+metric('Missing creation dates',d.missing_created_at??'—')+metric('Held-out test rows',m.test_rows??'—')+'</div>';
   renderModels(m);
-  const {tasks}=await get('/api/pds/tasks');taskRows=Array.isArray(tasks)?tasks:[];
+  const taskResult=await get('/api/pds/tasks');taskRows=Array.isArray(taskResult.tasks)?taskResult.tasks:[];
+  if(taskResult.notice){$('task-count').textContent=taskResult.notice;}
   renderTasks();
   renderHistory();
  }catch(e){$('message').textContent=e.message+' — sign in with your PDS account.';$('message').className='message warning'}

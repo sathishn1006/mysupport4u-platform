@@ -158,7 +158,7 @@ async function chatHistory() {
   return (await readJsonl(CHAT_HISTORY)).slice(-100);
 }
 async function saveChatMessage(message) {
-  await appendFile(CHAT_HISTORY, JSON.stringify(message) + '\\n', 'utf8');
+  await appendFile(CHAT_HISTORY, JSON.stringify(message) + '\n', 'utf8');
 }
 function answerFromLedger(question, tasks, employees) {
   const q = String(question || '').toLowerCase();
@@ -169,10 +169,10 @@ function answerFromLedger(question, tasks, employees) {
   const running = tasks.filter(task => ['Running','In Progress'].includes(task.status));
   const blocked = tasks.filter(task => ['Blocked','Awaiting clarification','Awaiting approval','Partially completed','Failed'].includes(task.status));
   if (/how many.*(running|currently running)|currently running/.test(q)) {
-    return `There are ${running.length} tasks currently running, based on ${tasks.length} saved task records.\\n\\n${running.length ? running.map(t => '- '+(t.title || t.description)+' — '+(t.employeeName || t.employee || 'Team') ).join('\\n') : 'No running tasks are recorded.'}`;
+    return `There are ${running.length} tasks currently running, based on ${tasks.length} saved task records.\n\n${running.length ? running.map(t => '- '+(t.title || t.description)+' — '+(t.employeeName || t.employee || 'Team') ).join('\n') : 'No running tasks are recorded.'}`;
   }
   if (/blocked|why.*(stuck|delay)/.test(q)) {
-    return blocked.length ? 'Tasks requiring attention (from recorded status):\\n'+blocked.map(t=>'- '+(t.title||t.description)+' — '+t.status+'. '+(t.error||t.finalReviewError||t.sheetSyncError||'No reason recorded in the ledger.')).join('\\n') : 'No blocked or failed tasks are recorded.';
+    return blocked.length ? 'Tasks requiring attention (from recorded status):\n'+blocked.map(t=>'- '+(t.title||t.description)+' — '+t.status+'. '+(t.error||t.finalReviewError||t.sheetSyncError||'No reason recorded in the ledger.')).join('\n') : 'No blocked or failed tasks are recorded.';
   }
   if (/most tasks|completed.*this week|this week.*completed/.test(q)) {
     const counts = new Map();
@@ -181,21 +181,21 @@ function answerFromLedger(question, tasks, employees) {
       for (const name of (names.length ? names : [t.employeeName||t.employee||'Unassigned'])) counts.set(name,(counts.get(name)||0)+1);
     }
     const ranked=[...counts].sort((a,b)=>b[1]-a[1]);
-    return ranked.length ? 'Completed task assignments this week (counted from saved task records):\\n'+ranked.map(([name,count])=>'- '+name+': '+count).join('\\n') : 'No completed task assignments are recorded for this week.';
+    return ranked.length ? 'Completed task assignments this week (counted from saved task records):\n'+ranked.map(([name,count])=>'- '+name+': '+count).join('\n') : 'No completed task assignments are recorded for this week.';
   }
   if (/lead|sales team/.test(q)) {
     const sales=tasks.filter(t=>(t.assignments||[]).some(a=>/sales/i.test(a.employeeName||a.employeeSlug)) || /sales/i.test(t.employeeName||t.employee||''));
     const todaySales=sales.filter(isToday);
-    const leadEvidence=sales.flatMap(t=>(t.specialistResults||[]).filter(r=>/sales/i.test(r.employeeName||r.employeeSlug||'')).map(r=>r.output||'')).join('\\n');
-    return `Sales-related task records today: ${todaySales.length}. Saved sales task records overall: ${sales.length}.\\n${leadEvidence ? 'Employee output is available in the task reports; the ledger does not contain a structured verified lead register.' : 'No structured lead records were found. The system cannot claim a lead count without recorded lead entries.'}`;
+    const leadEvidence=sales.flatMap(t=>(t.specialistResults||[]).filter(r=>/sales/i.test(r.employeeName||r.employeeSlug||'')).map(r=>r.output||'')).join('\n');
+    return `Sales-related task records today: ${todaySales.length}. Saved sales task records overall: ${sales.length}.\n${leadEvidence ? 'Employee output is available in the task reports; the ledger does not contain a structured verified lead register.' : 'No structured lead records were found. The system cannot claim a lead count without recorded lead entries.'}`;
   }
   if (/post|published|platform/.test(q)) {
     const social=tasks.filter(t=>(t.assignments||[]).some(a=>/social/i.test(a.employeeName||a.employeeSlug)) || /social/i.test(t.employeeName||t.employee||''));
     const published=social.filter(t=>/published/i.test(JSON.stringify(t.specialistResults||[])+' '+(t.output||'')));
-    return `Social-media task records today: ${social.filter(isToday).length}. Saved social-media tasks overall: ${social.length}.\\nPublished-post count: ${published.length} records explicitly mention publishing. Draft creation is not counted as publication. Platform-level publication records are ${published.length ? 'not structured in the ledger and need manual verification' : 'not available'}.`;
+    return `Social-media task records today: ${social.filter(isToday).length}. Saved social-media tasks overall: ${social.length}.\nPublished-post count: ${published.length} records explicitly mention publishing. Draft creation is not counted as publication. Platform-level publication records are ${published.length ? 'not structured in the ledger and need manual verification' : 'not available'}.`;
   }
   if (/employee|team status|how many.*employee/.test(q)) {
-    return employees.map(e=>`${e.name}: ${e.runCount} recorded workspace runs; ${e.workspaceStatus}; ${e.failedRuns} failed run records.`).join('\\n');
+    return employees.map(e=>`${e.name}: ${e.runCount} recorded workspace runs; ${e.workspaceStatus}; ${e.failedRuns} failed run records.`).join('\n');
   }
   const done=tasks.filter(t=>t.status==='Completed').length;
   return `I checked the live task records and employee workspace data. Recorded tasks: ${tasks.length}; completed: ${done}; running: ${running.length}; requiring attention: ${blocked.length}. I can answer questions about running tasks, blocked work, weekly completions, sales records, social-media records, and employee activity. If a metric is not stored as structured data, I will identify it as unavailable rather than estimate it.`;

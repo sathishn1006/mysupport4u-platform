@@ -23,20 +23,18 @@ The solution extends the existing Node.js MySupport4U dashboard with a separate 
 - GitHub Actions runs automated checks on the PDS integration branch.
 
 ## 4. Data and feature design
-The target is binary task outcome:
+The documented target is binary task outcome:
 - 1: completed
 - 0: failed, partially completed or blocked
 
-Predictor features:
+Predictor features in the revised pipeline:
 - `description_chars`
 - `description_words`
-- `assignment_count`
-- `employee_count`
 - `priority`
 - `requires_approval`
 - `has_client_context`
 
-The final status is the label and is not included as a predictor. Task ID and timestamps support record identity/audit but are not model inputs. Employee names and raw task descriptions are not required as model features.
+Assignment and employee counts are descriptive fields only and excluded from model training because assignment may occur after task submission. Specialist results and retry counts are execution-time fields and excluded. The final status is the label and is not included as a predictor. Task ID and timestamps support record identity/audit but are not model inputs. Employee names and raw task descriptions are not required as model features.
 
 ## 5. Interfaces
 ### Summary endpoint
@@ -59,5 +57,8 @@ The final status is the label and is not included as a predictor. Task ID and ti
 - Raw task data, client profiles, .env files and generated model files must not be committed to the public repository.
 - The model is experimental and must not be used for employee evaluation or other high-impact decisions.
 
-## 7. Deployment assumptions
+## 7. Dataset provenance and validation status
+The offline Python pipeline reads task snapshot JSONL, while the hosted task-history page reads a separate Google Sheets ledger. The previously committed model evaluation report is a 39-record historical snapshot and must not be assumed to have been regenerated from the current six-record live ledger. Confirm the approved source and extraction date before final submission. The revised pipeline includes a majority-class baseline and training-only stratified cross-validation; fresh evaluation output is pending successful CI and execution on the approved dataset.
+
+## 8. Deployment assumptions
 The Docker configuration expects port 4173 and persistent local-data/model-output mounts. Hosted deployment is not yet approved or verified. Do not deploy this academic branch to the production Render service without explicit review and approval.

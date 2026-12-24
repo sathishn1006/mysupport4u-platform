@@ -1,6 +1,6 @@
-# Product Requirements Document — MySupport4U Task Analytics
+# Product Requirements Document - MySupport4U Task Analytics
 
-**Project:** MySupport4U AI Marketing Agency — Programming for Data Science extension  
+**Project:** MySupport4U AI Marketing Agency - Programming for Data Science extension  
 **Status:** Academic development branch; implementation and clean-machine verification in progress.
 
 ## 1. Problem statement
@@ -8,7 +8,7 @@ MySupport4U records work requests and execution outcomes across its AI marketing
 
 ## 2. Objectives
 1. Convert available task history into a deduplicated, documented analytics dataset.
-2. Clean and engineer request-level features without using the final outcome as an input feature.
+2. Clean and engineer request-time features without using post-submission assignment data or the final outcome as input features.
 3. Compare Logistic Regression, Random Forest and HistGradientBoosting using a fixed random seed and a held-out test set.
 4. Provide an Admin view for aggregate dataset/model review.
 5. Provide an Analyst view for an explicitly experimental task-outcome estimate.
@@ -61,4 +61,4 @@ MySupport4U records work requests and execution outcomes across its AI marketing
 ## 7. Success criteria and known constraints
 The project is considered technically ready only when a clean extraction of the submitted ZIP can be installed and tested using the supplied guide. A successful CI run is not proof of a clean-machine installation or a working hosted demo.
 
-The current exploratory dataset contains 39 labelled task records: 30 completed and 9 unsuccessful (5 partially completed and 4 failed). The held-out test set contains 10 records. The best F1 score is 0.889 for HistGradientBoosting, but its ROC-AUC is 0.50 and it predicted every held-out record as completed. All reported permutation importances were 0.0. These results indicate weak evidence and severe limitations; the model must not be used for operational decisions.
+The previously committed evaluation snapshot contains 39 labelled task records: 30 completed and 9 unsuccessful (5 partially completed and 4 failed). Its held-out test set contained 10 records. The historical best F1 score was 0.889 for HistGradientBoosting, but its ROC-AUC was 0.50 and it predicted every held-out record as completed. All recorded permutation importances were 0.0. These are historical results, not fresh results from the revised leakage-controlled pipeline. The model must not be used for operational decisions.

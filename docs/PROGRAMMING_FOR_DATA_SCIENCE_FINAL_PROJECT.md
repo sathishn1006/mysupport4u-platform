@@ -1,4 +1,4 @@
-# MySupport4U – Programming for Data Science Final Project
+# MySupport4U - Programming for Data Science Final Project
 ## Project definition
 **Title:** Data-Driven Operational Intelligence for MySupport4U AI Marketing Agency.
 
@@ -19,7 +19,7 @@
 ## Mandatory evidence still to produce
 1. Obtain written lecturer approval of this project and data source before treating it as approved.
 2. Run the pipeline against actual task history and preserve the generated dataset and report. If the minimum sample is not met, gather additional genuine historical records or agree a revised data-science question with the lecturer. Never fabricate rows.
-3. Execute notebooks 01–06 top-to-bottom, save outputs and export HTML.
+3. Execute notebooks 01-06 top-to-bottom, save outputs and export HTML.
 4. Add full data dictionary, missingness and duplicate analysis, EDA interpretations and justified statistical tests.
 5. Add robust cross-validation and temporal validation if the data volume/time span supports them; document limitations.
 6. Extend the existing application with Admin and Analyst analytics views, prediction interface, model version and audit history. Existing agency dashboard is not by itself proof that these Data Science modules exist.

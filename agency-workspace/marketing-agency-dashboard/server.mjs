@@ -458,9 +458,9 @@ async function snapshot() {
     integrations: {
       codex: { ...codex, label: 'Groq AI execution' },
       googleSheets: { ...googleSheetsStatus(), ...(ledgerReadError ? { historyWarning: ledgerReadError } : {}), historyRecords: ledgerTasks.length },
-      dailyEmail: {
-        status: 'Draft only',
-        detail: 'Daily summary can be previewed here. No email sender or schedule is configured.'
+      dailyEmail: googleSheetsStatus().dailyEmail || {
+        status: 'Setup required',
+        detail: 'Deploy the Apps Script update, configure BOSS_EMAIL, and install the daily trigger.'
       }
     }
   };

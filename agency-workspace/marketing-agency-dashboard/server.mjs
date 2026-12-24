@@ -1184,7 +1184,7 @@ function makeTaskPdf(markdown) {
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 
-  const isPdsPath = url.pathname === '/pds-dashboard.html' || url.pathname.startsWith('/api/pds/');
+  const isPdsPath = ['/pds-dashboard.html', '/pds-dashboard.css', '/pds-dashboard.js'].includes(url.pathname) || url.pathname.startsWith('/api/pds/');
   const pdsRole = isPdsPath ? pdsRoleForRequest(req) : null;
   if (!dashboardRequestAuthorized(req) && !pdsRole) {
     res.writeHead(401, {

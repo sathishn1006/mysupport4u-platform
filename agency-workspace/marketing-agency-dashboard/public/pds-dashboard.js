@@ -39,11 +39,13 @@ async function init(){
   const d=report.dataset_summary||{},m=report.model_evaluation||{},counts=d.status_counts||{};
   const unsuccessful=Object.entries(counts).filter(([k])=>['failed','partially completed','blocked'].includes(k.toLowerCase())).reduce((a,[,v])=>a+Number(v||0),0);
   $('message').textContent=role==='admin'?'Admin access confirmed.':'Analyst access confirmed.';
-  $('metrics').innerHTML=metric('Unique tasks',d.total_unique_tasks??'—')+metric('Completed',counts.completed??0)+metric('Unsuccessful',unsuccessful)+metric('Median description words',d.median_description_words??'Not calculated');
+  $('metrics').innerHTML=metric('Unique tasks',d.total_unique_tasks??'—')+metric('Completed',counts.completed??0)+metric('Unsuccessful',unsuccessful)+metric('Median description words (live ledger)', 'Loading');
   $('dataset-quality').innerHTML='<div class="quality-grid">'+metric('Labelled tasks',m.labelled_tasks??0)+metric('Training / test classes','Success '+(m.class_counts?.['1']??0)+' · Other '+(m.class_counts?.['0']??0))+metric('Missing creation dates',d.missing_created_at??'—')+metric('Held-out test rows',m.test_rows??'—')+'</div>';
   renderModels(m);
   const taskResult=await get('/api/pds/tasks');taskRows=Array.isArray(taskResult.tasks)?taskResult.tasks:[];
-  if(taskResult.notice){$('task-count').textContent=taskResult.notice;}
+  const liveMedian=taskResult.live_summary?.median_description_words;
+  $('metrics').innerHTML=metric('Unique tasks',d.total_unique_tasks??'—')+metric('Completed',counts.completed??0)+metric('Unsuccessful',unsuccessful)+metric('Median description words (live ledger)',liveMedian??'Not available');
+  $('task-count').textContent=(taskResult.live_summary?.task_count??taskRows.length)+' live Google Sheets records · separate from the 39-record model dataset';
   renderTasks();
   renderHistory();
  }catch(e){$('message').textContent=e.message+' — sign in with your PDS account.';$('message').className='message warning'}

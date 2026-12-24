@@ -1230,9 +1230,19 @@ async function handle(req, res) {
             employee_count: new Set(assignments.map(a => String(a.employeeSlug || a.employeeName || '')).filter(Boolean)).size
           });
         }
+        const liveTasks = [...latest.values()].slice(0, 250);
+        const wordCounts = liveTasks.map(task => task.description_words).filter(value => Number.isFinite(value)).sort((a, b) => a - b);
+        const middle = Math.floor(wordCounts.length / 2);
+        const liveMedianWords = wordCounts.length
+          ? (wordCounts.length % 2 ? wordCounts[middle] : (wordCounts[middle - 1] + wordCounts[middle]) / 2)
+          : null;
         return send(res, 200, {
           role,
-          tasks: [...latest.values()].slice(0, 250),
+          tasks: liveTasks,
+          live_summary: {
+            task_count: liveTasks.length,
+            median_description_words: liveMedianWords
+          },
           source: 'Google Sheets Task Ledger'
         });
       } catch (error) {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json, sys
 from pathlib import Path
 import joblib
+import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE / "output" / "task_success_model.joblib"
@@ -40,8 +41,8 @@ def predict(payload: dict, model_path: Path = MODEL) -> dict:
     }
     model = joblib.load(model_path)
     features = {key: row[key] for key in FEATURES}
-    probability = float(model.predict_proba([features])[0][1])
-    predicted = int(model.predict([features])[0])
+    probability = float(model.predict_proba(pd.DataFrame([features]))[0][1])
+    predicted = int(model.predict(pd.DataFrame([features]))[0])
     return {
         "predicted_outcome": "completed" if predicted == 1 else "unsuccessful",
         "completion_probability": round(probability, 4),

@@ -18,3 +18,19 @@ No synthetic rows are created. The pipeline prints row counts and label distribu
 
 ## Target and limitations
 The initial prediction target is whether a task completed successfully. Only fields available from the task request are used as predictors. Final status is the label. This is an operational classification prototype, not a measure of employee quality. Historical data may be sparse, selected, or affected by retries, model/provider outages, prompt changes and human approvals. Results must not be used for employment decisions.
+
+## Prediction service and dashboard
+After the pipeline has trained and saved `output/task_success_model.joblib`, the Node dashboard can call `predict.py` for an experimental estimate. The Python executable must be available to the Node process; set `PYTHON_EXECUTABLE` if it is not named `python` (Windows) or `python3` (macOS/Linux). The API validates the task description, priority, assignment counts and boolean context flags before invoking the model.
+
+The protected dashboard page is `/pds-dashboard.html`. Configure four separate environment variables for its role gate:
+- `PDS_ADMIN_USER` and `PDS_ADMIN_PASSWORD`
+- `PDS_ANALYST_USER` and `PDS_ANALYST_PASSWORD`
+
+Use unique credentials and HTTPS for any hosted access. Do not commit credentials, task ledgers, or the trained model to the public repository. Install the requirements and run the pipeline in the deployment environment before expecting predictions to work there. The dashboard's aggregate report is a demonstration snapshot; regenerate it from the real task ledger before final submission.
+
+Run tests:
+```bash
+pytest agency-workspace/marketing-agency-dashboard/data-science/tests agency-workspace/marketing-agency-dashboard/tests
+```
+
+Prediction estimates are experimental and based on a small, imbalanced historical sample. They are not reliable operational forecasts and must not be used for employee evaluation or other high-impact decisions.

@@ -1259,12 +1259,27 @@ async function handle(req, res) {
       if (!contribution || !String(contribution.output || contribution.rawOutput || '').trim()) return send(res, 404, { error: 'No saved output is available for this employee.' });
       content = String(contribution.output || contribution.rawOutput); suffix = String(contribution.employeeSlug || employeeSlug).replace(/[^a-z0-9-]/gi, '-'); title = contribution.employeeName || 'Employee contribution';
     } else { content = String(task.consolidatedOutput || task.output || '').trim(); if (!content) return send(res, 404, { error: 'This task has no saved consolidated report.' }); }
-    const pdf = makeTaskPdf('# '+title+'\\n\\n'+content);
+    const pdf = makeTaskPdf('# '+title+'\n\n'+content);
     const safeId = taskId.replace(/[^a-z0-9-]/gi, '').slice(0, 40) || 'task';
     const filename = 'mysupport4u-' + safeId + '-' + suffix + '.pdf';
     res.writeHead(200, { 'Content-Type':'application/pdf', 'Content-Disposition':'attachment; filename="'+filename+'"', 'Content-Length':pdf.length, 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff' });
     return res.end(pdf);
   }
+  if (req.method === 'GET' && url.pathname === '/api/reports/export.csv') {
+    const data = await snapshot();
+    const columns = ['Task ID','Created At','Updated At','Assigned Employees','Task Description','Priority','Status','Completion Time','Output Available','Source'];
+    const cell = value => '"' + String(value ?? '').replace(/"/g, '""').replace(/[\\r\\n]+/g, ' ') + '"';
+    const rows = data.tasks.map(task => [
+      task.id, task.createdAt || task.timestamp, task.updatedAt,
+      (task.assignments || []).map(a => a.employeeName).join('; ') || task.employeeName || task.employee,
+      task.title || task.description, task.priority || 'Not recorded', task.status,
+      task.finishedAt || '', Boolean(task.consolidatedOutput || task.output), task.source || 'Dashboard'
+    ]);
+    const body = [columns, ...rows].map(row => row.map(cell).join(',')).join('\\n');
+    res.writeHead(200, { 'Content-Type':'text/csv; charset=utf-8', 'Content-Disposition':'attachment; filename="mysupport4u-task-register.csv"', 'Cache-Control':'private, no-store' });
+    return res.end('\\uFEFF' + body);
+  }
+
   if (
     req.method === 'GET' &&
     url.pathname.startsWith('/api/reports/')

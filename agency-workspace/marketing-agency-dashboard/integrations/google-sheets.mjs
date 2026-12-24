@@ -2,6 +2,7 @@ const ENDPOINT_ENV = 'AGENCY_SHEETS_WEBAPP_URL';
 const SECRET_ENV = 'AGENCY_SHEETS_SHARED_SECRET';
 let health = { status: 'Not configured', detail: 'Set the server-side Apps Script URL and shared secret to enable task logging.' };
 let preflightPassed = false;
+let dailyEmailState = { status:'Not configured', detail:'Deploy the Apps Script update, set BOSS_EMAIL, and install the daily trigger.' };
 let taskHistoryCache = { fetchedAt: 0, tasks: null };
 
 function settings() {
@@ -89,7 +90,10 @@ export async function checkGoogleSheets() {
     const result = await request('validate');
     preflightPassed = true;
     health = { status: 'Connected', detail: result.detail || 'Apps Script endpoint and Task Ledger were validated without writing a row.' };
-    return { ...health, ready: true };
+    dailyEmailState = result.dailyEmail?.recipientConfigured && result.dailyEmail?.triggerInstalled
+      ? { status:'Configured', detail:'Daily email trigger and recipient are configured in Apps Script.' }
+      : { status:'Setup required', detail:'Set BOSS_EMAIL and run installDailyEmailTrigger once in Apps Script.' };
+    return { ...health, dailyEmail: dailyEmailState, ready: true };
   } catch (error) {
     health = { status: settingsAvailable() ? 'Unavailable' : 'Not configured', detail: error.message };
     throw error;
@@ -100,7 +104,7 @@ function settingsAvailable() { return Boolean(process.env[ENDPOINT_ENV]?.trim() 
 
 export function googleSheetsStatus() {
   if (!settingsAvailable()) return { status: 'Not configured', detail: 'Set AGENCY_SHEETS_WEBAPP_URL and AGENCY_SHEETS_SHARED_SECRET on the server. No credentials are sent to the browser.' };
-  return { ...health, status: health.status === 'Not configured' ? 'Configured, not verified' : health.status };
+  return { ...health, dailyEmail: dailyEmailState, status: health.status === 'Not configured' ? 'Configured, not verified' : health.status };
 }
 
 export async function createTaskRecord(task) {

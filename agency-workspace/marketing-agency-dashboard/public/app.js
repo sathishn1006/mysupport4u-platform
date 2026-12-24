@@ -609,9 +609,32 @@ function renderMonitor(statusFilter = '', employeeFilter = '') {
 }
 
 function renderReports() {
+  const generated = (state.tasks || []).filter(t =>
+    t.id && (String(t.consolidatedOutput || t.output || '').trim() ||
+      (t.specialistResults || []).some(r => String(r.output || r.rawOutput || '').trim()))
+  );
   byId('view-reports').innerHTML = `
-    ${pageHead('LIBRARY', 'Reports and outputs', 'Existing employee deliverables discovered in the project workspace.')}
+    ${pageHead('YOUR DELIVERABLES', 'Reports and downloads', 'Download the actual work produced by your AI team. Each task includes its consolidated report and available employee contributions.')}
     <div class="report-list">
+      ${generated.map(t => {
+        const reportUrl = '/api/tasks/' + encodeURIComponent(t.id) + '/download';
+        const hasMain = Boolean(String(t.consolidatedOutput || t.output || '').trim());
+        const employees = (t.specialistResults || []).filter(r => String(r.output || r.rawOutput || '').trim());
+        return `
+          <article class="card report-card generated-report-card">
+            <span class="report-icon">▤</span>
+            <div class="generated-report-main">
+              <h3>${esc(t.title || t.description || 'Task result')}</h3>
+              <p>${statusPill(t.status)} · ${esc(fmtDate(t.updatedAt || t.finishedAt || t.createdAt))} · ${employees.length} employee outputs saved</p>
+              <div class="report-actions">
+                ${hasMain ? `<a class="secondary" href="${reportUrl}">Download consolidated report</a>` : '<span class="muted">Consolidated report not saved</span>'}
+                <button class="text-button" data-task="${esc(t.id)}">View task details</button>
+              </div>
+              ${employees.length ? `<details class="employee-downloads"><summary>Download individual employee outputs (${employees.length})</summary><div class="employee-download-list">${employees.map(r => `<a href="${reportUrl}?employee=${encodeURIComponent(r.employeeSlug)}">${esc(r.employeeName || r.employeeSlug)} — Download</a>`).join('')}</div></details>` : '<p class="muted">No individual employee outputs are available in this saved record.</p>'}
+            </div>
+          </article>
+        `;
+      }).join('')}
       ${state.reports.map(r => `
         <article class="card report-card">
           <span class="report-icon">▤</span>
@@ -625,19 +648,15 @@ function renderReports() {
     </div>
     ${state.reports.filter(r => r.format === 'pdf').map(r => `
       <article class="card report-pdf-actions">
-        <div>
-          <strong>${esc(r.title)}</strong>
-          <p>Download a copy or open it in your browser's PDF viewer to print.</p>
-        </div>
+        <div><strong>${esc(r.title)}</strong><p>Download a copy or open it in your browser's PDF viewer to print.</p></div>
         <div class="report-actions">
           <a class="secondary" href="/api/reports/${encodeURIComponent(r.id)}/pdf?download=1">Download PDF</a>
           <button class="primary" data-print-report="${esc(r.id)}">Print</button>
         </div>
       </article>
     `).join('')}
-    ${state.reports.length ? '' : '<div class="card empty">No report artifacts were found.</div>'}`;
+    ${generated.length || state.reports.length ? '' : '<div class="card empty">No saved task outputs are available yet. Completed task results will appear here with download links.</div>'}`;
 }
-
 function renderSpecialistFleet() {
   const specialists = state.employees.filter(e => e.slug !== 'chief-of-staff');
 

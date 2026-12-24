@@ -99,6 +99,7 @@ function validateLedger(properties) {
   var idHeader = sheet.getMaxColumns() >= 5 ? sheet.getRange(1, 5).getDisplayValue() : '';
   var snapshotHeader = sheet.getMaxColumns() >= 6 ? sheet.getRange(1, 6).getDisplayValue() : '';
   if (snapshotHeader && snapshotHeader !== 'Task Snapshot') return jsonResponse({ ok:false, error:'Column F is already in use. No sheet changes were made.' });
+  if (!snapshotHeader && hasColumnSixData(sheet)) return jsonResponse({ ok:false, error:'Column F contains data but has no task snapshot header. No sheet changes were made.' });
   if (idHeader && idHeader !== 'Internal Task ID') {
     return jsonResponse({ ok: false, error: 'Column E is already in use. No sheet changes were made.' });
   }
@@ -154,8 +155,14 @@ function ensureSnapshotColumn(sheet) {
   if (sheet.getMaxColumns() < 6) sheet.insertColumnAfter(sheet.getMaxColumns());
   var header = sheet.getRange(1, 6).getDisplayValue();
   if (header && header !== 'Task Snapshot') throw new Error('Column F is already in use. No row was written.');
+  if (!header && hasColumnSixData(sheet)) throw new Error('Column F contains data but has no task snapshot header. No row was written.');
   if (!header) sheet.getRange(1, 6).setValue('Task Snapshot');
   sheet.hideColumns(6);
+}
+
+function hasColumnSixData(sheet) {
+  if (sheet.getMaxColumns() < 6 || sheet.getLastRow() < 2) return false;
+  return sheet.getRange(2, 6, sheet.getLastRow() - 1, 1).getDisplayValues().some(function (row) { return row[0] !== ''; });
 }
 
 function hasColumnFiveData(sheet) {

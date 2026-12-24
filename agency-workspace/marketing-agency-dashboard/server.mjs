@@ -1072,6 +1072,35 @@ async function approveTask(taskId, approvedBy) {
   return task;
 }
 
+function pdfEscape(value) {
+  return String(value || '').replace(/[^\\x20-\\x7E]/g, ' ').replace(/\\\\/g, '\\\\\\\\').replace(/\\(/g, '\\\\(').replace(/\\)/g, '\\\\)');
+}
+function makeTaskPdf(markdown) {
+  const rows = [];
+  for (const raw of String(markdown || '').replace(/\\r/g, '').split('\\n')) {
+    const line = raw.trim();
+    if (!line) { rows.push({t:'',s:10,g:5}); continue; }
+    if (/^```/.test(line)) continue;
+    let size = 10, gap = 3, value = line;
+    if (/^#{1,2}\\s/.test(line)) { size=16; gap=10; value=line.replace(/^#{1,2}\\s+/, ''); }
+    else if (/^#{3,6}\\s/.test(line)) { size=12; gap=7; value=line.replace(/^#{3,6}\\s+/, ''); }
+    value = value.replace(/\\*\\*(.*?)\\*\\*/g, '$1').replace(/\\*(.*?)\\*/g, '$1').replace(/^[-*]\\s+/, '- ');
+    while (value.length > 92) { let cut=value.lastIndexOf(' ',92); if(cut<30) cut=92; rows.push({t:value.slice(0,cut),s:size,g:gap}); value='  '+value.slice(cut).trim(); }
+    rows.push({t:value,s:size,g:gap});
+  }
+  const pages=[]; let page=[], used=0;
+  for(const row of rows){const h=row.s+row.g+2;if(used+h>700&&page.length){pages.push(page);page=[];used=0;}page.push(row);used+=h;}
+  if(page.length||!pages.length)pages.push(page);
+  const objs=[]; const add=x=>{objs.push(x);return objs.length;};
+  const catalog=add(''), kids=add(''), font=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'), pageIds=[];
+  for(const lines of pages){let y=790;const cmds=['BT'];for(const row of lines){if(!row.t){y-=row.g;continue;}cmds.push('/F1 '+row.s+' Tf');cmds.push('1 0 0 1 50 '+y+' Tm');cmds.push('('+pdfEscape(row.t)+') Tj');y-=row.s+row.g+2;}cmds.push('ET');const stream=cmds.join('\\n');const sid=add('<< /Length '+Buffer.byteLength(stream,'ascii')+' >>\\nstream\\n'+stream+'\\nendstream');pageIds.push(add('<< /Type /Page /Parent '+kids+' 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 '+font+' 0 R >> >> /Contents '+sid+' 0 R >>'));}
+  objs[catalog-1]='<< /Type /Catalog /Pages '+kids+' 0 R >>';
+  objs[kids-1]='<< /Type /Pages /Kids ['+pageIds.map(x=>x+' 0 R').join(' ')+'] /Count '+pageIds.length+' >>';
+  let pdf='%PDF-1.4\\n';const offsets=[0];for(let i=0;i<objs.length;i++){offsets.push(Buffer.byteLength(pdf,'binary'));pdf+=(i+1)+' 0 obj\\n'+objs[i]+'\\nendobj\\n';}
+  const xref=Buffer.byteLength(pdf,'binary');pdf+='xref\\n0 '+(objs.length+1)+'\\n0000000000 65535 f \\n';for(let i=1;i<offsets.length;i++)pdf+=String(offsets[i]).padStart(10,'0')+' 00000 n \\n';
+  pdf+='trailer\\n<< /Size '+(objs.length+1)+' /Root '+catalog+' 0 R >>\\nstartxref\\n'+xref+'\\n%%EOF';return Buffer.from(pdf,'binary');
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 
@@ -1101,41 +1130,25 @@ async function handle(req, res) {
     }
   }
 
-  // Download the actual output saved for a user-submitted task. The durable
-  // Google Sheets snapshot retains consolidatedOutput and each specialist output.
+  // Download saved task outputs as readable PDF documents.
   if (req.method === 'GET' && url.pathname.startsWith('/api/tasks/') && url.pathname.endsWith('/download')) {
     const taskId = decodeURIComponent(url.pathname.slice('/api/tasks/'.length, -'/download'.length));
     let task = (await appTasks()).find(item => String(item.id) === taskId);
     if (!task) task = (await listTaskRecords()).find(item => String(item.id) === taskId) || null;
     if (!task) return send(res, 404, { error: 'Saved task output was not found.' });
-
     const employeeSlug = String(url.searchParams.get('employee') || '').trim();
-    let content = '';
-    let suffix = 'project-manager-report';
+    let content = '', suffix = 'project-manager-report', title = task.title || task.description || 'MySupport4U task report';
     if (employeeSlug) {
       const contribution = (task.specialistResults || []).find(item => item.employeeSlug === employeeSlug);
-      if (!contribution || !String(contribution.output || contribution.rawOutput || '').trim()) {
-        return send(res, 404, { error: 'No saved output is available for this employee.' });
-      }
-      content = String(contribution.output || contribution.rawOutput);
-      suffix = String(contribution.employeeSlug || employeeSlug).replace(/[^a-z0-9-]/gi, '-');
-      content = '# ' + String(contribution.employeeName || 'Employee contribution') + '\\n\\n' + content;
-    } else {
-      content = String(task.consolidatedOutput || task.output || '').trim();
-      if (!content) return send(res, 404, { error: 'This task has no saved consolidated report. Individual employee outputs may still be available.' });
-    }
+      if (!contribution || !String(contribution.output || contribution.rawOutput || '').trim()) return send(res, 404, { error: 'No saved output is available for this employee.' });
+      content = String(contribution.output || contribution.rawOutput); suffix = String(contribution.employeeSlug || employeeSlug).replace(/[^a-z0-9-]/gi, '-'); title = contribution.employeeName || 'Employee contribution';
+    } else { content = String(task.consolidatedOutput || task.output || '').trim(); if (!content) return send(res, 404, { error: 'This task has no saved consolidated report.' }); }
+    const pdf = makeTaskPdf('# '+title+'\\n\\n'+content);
     const safeId = taskId.replace(/[^a-z0-9-]/gi, '').slice(0, 40) || 'task';
-    const filename = 'mysupport4u-' + safeId + '-' + suffix + '.md';
-    res.writeHead(200, {
-      'Content-Type': 'text/markdown; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="' + filename + '"',
-      'Content-Length': Buffer.byteLength(content, 'utf8'),
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff'
-    });
-    return res.end(content);
+    const filename = 'mysupport4u-' + safeId + '-' + suffix + '.pdf';
+    res.writeHead(200, { 'Content-Type':'application/pdf', 'Content-Disposition':'attachment; filename="'+filename+'"', 'Content-Length':pdf.length, 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff' });
+    return res.end(pdf);
   }
-
   if (
     req.method === 'GET' &&
     url.pathname.startsWith('/api/reports/')

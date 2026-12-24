@@ -86,3 +86,105 @@ sequenceDiagram
   API-->>UI: Prediction and limitations
   UI-->>Analyst: Display experimental estimate
 ```
+
+## Use-case diagram
+```mermaid
+flowchart LR
+  Admin([Admin]) --> Review[Review dataset summary and model metrics]
+  Analyst([Analyst]) --> Estimate[Submit task details for experimental estimate]
+  Maintainer([Project maintainer]) --> Prepare[Prepare approved data and run pipeline]
+  Maintainer --> Configure[Configure accounts and environment]
+  Maintainer --> Verify[Run tests and installation checks]
+```
+
+## Activity diagram
+```mermaid
+flowchart TD
+  Start([Start]) --> Auth{PDS login valid?}
+  Auth -->|No| Deny[Return 401]
+  Auth -->|Yes| Role{Role}
+  Role -->|Admin| AdminView[Show aggregate and model review]
+  Role -->|Analyst| Form[Show task estimate form]
+  Form --> Validate{Inputs valid?}
+  Validate -->|No| Error[Show validation error]
+  Validate -->|Yes| Exists{Model artifact available?}
+  Exists -->|No| NoModel[Show model unavailable]
+  Exists -->|Yes| Score[Run Python prediction]
+  Score --> Display[Show estimate and caveat]
+  AdminView --> End([End])
+  Deny --> End
+  Error --> End
+  NoModel --> End
+  Display --> End
+```
+
+## Component diagram
+```mermaid
+flowchart TB
+  subgraph Web[Presentation layer]
+    AdminUI[Admin dashboard section]
+    AnalystUI[Analyst dashboard section]
+  end
+  subgraph Server[Application layer]
+    Routes[Node HTTP routes]
+    RoleAuth[PDS authentication module]
+    Spawn[Python process adapter]
+  end
+  subgraph DS[Data science layer]
+    Ingest[Ingestion and cleaning]
+    Features[Feature engineering]
+    Train[Training and evaluation]
+    Predict[Prediction adapter]
+  end
+  subgraph Files[File artifacts]
+    Ledger[(Task JSONL)]
+    Report[(Aggregate report JSON)]
+    Model[(Joblib model)]
+  end
+  AdminUI --> Routes
+  AnalystUI --> Routes
+  Routes --> RoleAuth
+  Routes --> Spawn
+  Spawn --> Predict
+  Ledger --> Ingest --> Features --> Train
+  Train --> Report
+  Train --> Model
+  Predict --> Model
+  Routes --> Report
+```
+
+## Class/module responsibility view
+```mermaid
+classDiagram
+  class PDSAuth {
+    +pdsRoleForRequest(request, env)
+    +pdsRoleAllowed(request, allowedRoles, env)
+  }
+  class Pipeline {
+    +read_jsonl(path)
+    +load_tasks()
+    +train_if_ready(dataframe)
+    +main()
+  }
+  class Predictor {
+    +predict(payload, model_path)
+    +main()
+  }
+  class NodeServer {
+    +handle(request, response)
+    +GET_summary()
+    +POST_predict()
+  }
+  NodeServer --> PDSAuth
+  NodeServer --> Predictor : spawns Python process
+  Pipeline ..> Predictor : writes model artifact
+```
+
+## API contract summary
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/api/pds/summary` | Admin or Analyst | Return aggregate report |
+| POST | `/api/pds/predict` | Admin or Analyst | Validate and score a proposed task |
+| GET | `/api/pds/tasks` | Admin or Analyst | Legacy private task-list endpoint; not used by current UI |
+
+The task-list endpoint is not used by the dashboard and must remain protected. Reassess whether it is needed before final release.

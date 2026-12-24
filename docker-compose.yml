@@ -4,6 +4,9 @@ services:
     container_name: mysupport4u-pds
     env_file:
       - .env
+    environment:
+      DATA_DIR: /app/local-data
+      PYTHON_EXECUTABLE: /opt/pds-venv/bin/python
     ports:
       - "4173:4173"
     volumes:

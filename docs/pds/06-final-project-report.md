@@ -3,7 +3,7 @@
 **Course:** Programming for Data Science (IN0695-LV)  
 **Project:** MySupport4U AI Marketing Agency - Task Outcome Analytics and Role-Based Analytics Dashboard  
 **Version:** Working academic project report  
-**Status:** Development branch; local installation and hosted integration still require final verification
+**Status:** Working draft; lecturer approval of the revised project scope and dataset provenance are not yet verified. Current pipeline changes require a fresh CI run and fresh notebook outputs.
 
 > **Academic integrity and evidence note:** This report describes the implementation and evidence currently available in the project workspace. It does not claim that unverified installation, Docker, hosted deployment, or end-to-end demonstrations have passed. The author should review, understand, and amend this report before submission and disclose AI assistance in accordance with the course rules.
 
@@ -11,11 +11,11 @@
 
 This project extends the MySupport4U AI marketing agency workspace with a data-science workflow for analysing historical task outcomes and presenting aggregate results through a role-protected analytics area. The work combines a reproducible Python pipeline, feature engineering, model training and evaluation, a Node.js application integration, and separate Admin and Analyst access.
 
-The supplied task-ledger exports were consolidated into **39 unique task records**: 30 completed, 5 partially completed, and 4 failed. For the exploratory binary modelling exercise, completed tasks were treated as the positive class and partially completed or failed tasks as the negative class. This produced 30 positive and 9 negative labels.
+The previously committed evaluation snapshot reports **39 unique task records**: 30 completed, 5 partially completed, and 4 failed. This is a historical report snapshot, not evidence that the revised JSONL pipeline has just been rerun. The current pipeline reads task snapshot JSONL, whereas earlier project documentation refers to CSV exports. Confirm the exact approved source file, extraction date, and provenance before treating the 39 rows as the final research dataset.
 
 Three candidate classifiers were evaluated: Logistic Regression, Random Forest, and HistGradientBoosting. HistGradientBoosting had the highest observed F1 score (0.889) on the held-out test split, but the test set contained only 10 records. It predicted every test record as positive, yielding a ROC-AUC of 0.50; permutation importance was zero for all seven engineered features. Consequently, this model is an experimental demonstration of the workflow, **not a dependable predictor and not suitable for operational decisions**.
 
-A separate development branch adds a PDS analytics interface and API to the existing Node.js application. Admin and Analyst credentials are scoped to the PDS routes, rather than replacing the main application's authentication. A GitHub Actions workflow has passed for the integration test suite on a prior development commit. The branch has not been merged into the production branch, and no production deployment is claimed.
+A separate development branch adds a PDS analytics interface and API to the existing Node.js application. Admin and Analyst credentials are scoped to the PDS routes, rather than replacing the main application's authentication. The latest CI run found a Python test import-path error; this has been corrected and a new run is pending. The branch has not been merged into the production branch, and no production deployment is claimed.
 
 ## 1. Background and problem statement
 
@@ -67,7 +67,7 @@ To design and implement a reproducible data-science workflow and a role-separate
 
 ### 3.1 Source data
 
-The analysis uses two task-ledger CSV exports supplied for this project. They were consolidated and deduplicated by task identity. The working package retains the source exports for reproducibility; raw task-level records are not included in the public GitHub integration.
+The current Python pipeline reads task snapshot JSONL from the MySupport4U dashboard data directory, or from a path supplied through `MYSUPPORT4U_TASKS_JSONL`. The pipeline deduplicates by task ID and retains the latest encountered snapshot. The hosted task-history dashboard reads a separate Google Sheets ledger. These are distinct data paths and must not be conflated. The exact provenance and approval status of the 39-row evaluation snapshot must be confirmed before final submission. Raw task-level records must not be committed to public GitHub.
 
 ### 3.2 Dataset profile
 
@@ -111,33 +111,25 @@ The available data meets those minimum checks, but the dataset remains small and
 
 ### 4.2 Engineered features
 
-The model uses seven features:
+The revised pipeline restricts predictive inputs to request-time attributes:
 
 - `description_chars`: number of characters in the task description.
 - `description_words`: number of words in the task description.
-- `assignment_count`: assignment count recorded for the task.
-- `employee_count`: number of employees associated with the task.
 - `priority`: task priority.
 - `requires_approval`: approval requirement indicator.
 - `has_client_context`: whether client context is present.
 
-These features describe task text and metadata. They do not establish causal relationships with task outcomes.
+Assignment and employee counts remain available for descriptive analysis but are excluded from model training because assignments may be created after task submission. Specialist results, retry counts and final status are also excluded as predictors. Verify the timestamp and provenance of each field against the approved raw data before final submission.
 
 ### 4.3 Candidate algorithms
 
-Three classifiers were compared:
-
-- Logistic Regression.
-- Random Forest.
-- HistGradientBoosting.
-
-The selection criterion used in the current experiment was F1 score. Accuracy, precision, recall, ROC-AUC, and confusion matrices were also recorded. The selected model is the highest-F1 candidate in this particular split; this does not establish that it is the best model for future data.
+The revised pipeline compares Logistic Regression, Random Forest and HistGradientBoosting against a majority-class baseline. It also reports balanced accuracy and stratified cross-validation within the training partition. A stratified holdout set remains reserved for evaluation. The new implementation has not yet passed its complete CI test run, so fresh metrics must be generated before replacing the historical results below.
 
 ## 5. Results
 
-### 5.1 Held-out evaluation
+### 5.1 Previously recorded held-out evaluation (historical snapshot)
 
-The held-out test set contained 10 records.
+The previously committed report snapshot used a held-out test set of 10 records. These figures are retained here only to explain the earlier experiment; they are not results from the revised leakage-controlled pipeline.
 
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
 |---|---:|---:|---:|---:|---:|
@@ -149,7 +141,7 @@ HistGradientBoosting was selected by F1 score. Its confusion matrix was `[[0, 2]
 
 Permutation importance was 0.0 for all seven features in the recorded evaluation. This means the current experiment did not demonstrate useful predictive contribution from these features on the test data.
 
-### 5.2 Interpretation
+### 5.2 Interpretation of the historical snapshot
 
 The observed F1 score should not be presented alone. The class imbalance, small test set, all-positive predictions, ROC-AUC of 0.50, and zero permutation importances show that the model's apparent score is not evidence of meaningful predictive performance.
 
@@ -210,11 +202,7 @@ The current PDS implementation uses JSON and CSV artefacts generated by the pipe
 
 ### 7.1 Automated tests
 
-The project includes Python tests for the pipeline and prediction payload/model behaviour, plus Node.js tests for PDS authentication and role restrictions. A GitHub Actions integration workflow has completed successfully on a prior development commit.
-
-Workflow evidence: https://github.com/sathishn1006/mysupport4u-platform/actions/runs/51508944796
-
-The workflow result is evidence for that commit and its configured checks only. It does not prove that every later documentation or packaging change has been tested.
+The project includes Python tests for the pipeline and Node.js tests for PDS authentication and role restrictions. On the latest checked branch state, the Node PDS authentication tests passed and Python dependencies installed, but the Python test step failed during collection because the test module could not import `pipeline`. The import path has since been corrected. The rerun must complete before this section can be marked passed. A prior CI run is not evidence for the current branch state.
 
 ### 7.2 Verification register
 
@@ -223,8 +211,8 @@ The workflow result is evidence for that commit and its configured checks only. 
 | Data pipeline | Work package generated and validation manifest produced | Completed in local work package |
 | Six notebooks | Executed notebooks and HTML exports present in work package | Completed in local work package |
 | Model training | Model and evaluation report generated | Completed; exploratory only |
-| Python tests | Three tests reported passing in work package | Passed in work package |
-| Node PDS authentication tests | Included in development branch workflow | CI passed on recorded commit |
+| Python tests | Latest CI initially failed at test collection due to import path; correction committed | Rerun pending |
+| Node PDS authentication tests | Latest CI run | Passed |
 | PDS dashboard in browser | Static assets and API routes added | Requires manual end-to-end verification |
 | Clean-machine installation | Setup and install documentation added | Not yet evidenced |
 | Windows setup scripts | Files added | Not yet verified |
@@ -275,7 +263,7 @@ The practical contribution at this stage is a reproducible analytical workflow a
 
 ## 11. Future scope
 
-1. Expand the dataset and document the collection period and labelling rules.
+1. Confirm lecturer approval of the revised scope and exact dataset source before further analysis.
 2. Retain outcome granularity and investigate multi-class modelling.
 3. Add a majority baseline and repeated or time-aware validation.
 4. Reassess feature design and model calibration.

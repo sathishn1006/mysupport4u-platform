@@ -1182,11 +1182,10 @@ function route() {
 }
 
 byId('navigation').addEventListener('click', event => {
-  const link = event.target.closest('a');
-  if (link) {
-    event.preventDefault();
-    location.hash = '#' + link.dataset.view;
-  }
+  const link = event.target.closest('a[data-view]');
+  if (!link) return;
+  event.preventDefault();
+  location.hash = '#' + link.dataset.view;
 });
 
 window.addEventListener('hashchange', route);

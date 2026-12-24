@@ -8,7 +8,7 @@
 
 | Check | Result | Evidence / notes |
 |---|---|---|
-| Local data-science unit tests | PASS | `python -m pytest -q /mnt/data/mysupport4u_pds_work/tests` — 3 passed (current workspace). |
+| Local data-science unit tests | PASS | `python -m pytest -q /mnt/data/mysupport4u_pds_work/tests` - 3 passed (current workspace). |
 | Repository installation scripts reviewed | REVIEWED | `setup.sh`, `run.sh`, `setup.bat`, and `run.bat` were inspected. They have not yet been executed on a clean Windows/macOS/Linux machine. |
 | Docker Compose persistence configuration | CORRECTED | Set `DATA_DIR=/app/local-data` and `PYTHON_EXECUTABLE=/opt/pds-venv/bin/python`; mounted output directory remains persistent. |
 | Aggregate report fields | CORRECTED | Removed unsupported zero-valued median fields from the committed aggregate report. |

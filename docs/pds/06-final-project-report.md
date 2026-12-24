@@ -1,7 +1,7 @@
-# MySupport4U: Data Science and Application Integration — Final Project Report
+# MySupport4U: Data Science and Application Integration - Final Project Report
 
 **Course:** Programming for Data Science (IN0695-LV)  
-**Project:** MySupport4U AI Marketing Agency — Task Outcome Analytics and Role-Based Analytics Dashboard  
+**Project:** MySupport4U AI Marketing Agency - Task Outcome Analytics and Role-Based Analytics Dashboard  
 **Version:** Working academic project report  
 **Status:** Development branch; local installation and hosted integration still require final verification
 
@@ -83,8 +83,8 @@ The analysis uses two task-ledger CSV exports supplied for this project. They we
 
 For binary modelling, the target was defined as:
 
-- **1 — Completed**
-- **0 — Not completed** (partially completed or failed)
+- **1 - Completed**
+- **0 - Not completed** (partially completed or failed)
 
 This grouping simplifies the classification task but loses the distinction between partially completed and failed. That limitation should be considered when interpreting model results.
 
@@ -306,7 +306,7 @@ The following sources document the principal technologies used. They are technic
 7. GitHub. *GitHub Actions documentation*. https://docs.github.com/actions
 8. Docker. *Docker documentation*. https://docs.docker.com/
 
-## Appendix A — Reproducibility checklist
+## Appendix A - Reproducibility checklist
 
 - [ ] Extract the final submission ZIP into a clean folder.
 - [ ] Confirm the documented Python and Node.js versions.
@@ -323,6 +323,6 @@ The following sources document the principal technologies used. They are technic
 - [ ] Capture clean-install screenshots and a full screen recording.
 - [ ] Rebuild the ZIP and verify that no secrets or unintended raw data are included.
 
-## Appendix B — AI assistance declaration draft
+## Appendix B - AI assistance declaration draft
 
 AI tools were used to assist with planning, code drafting, documentation structure, and language editing. The project data, implementation, test evidence, interpretation, and final submitted content must be reviewed and verified by the student. The student remains responsible for understanding the submitted code and results, checking all claims, and complying with the institution's rules on acknowledgement of AI assistance. Amend this declaration to match the actual work performed and the course's required format.

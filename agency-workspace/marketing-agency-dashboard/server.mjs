@@ -1210,7 +1210,15 @@ async function handle(req, res) {
     }
     if (url.pathname === '/api/pds/tasks' && req.method === 'GET') {
       const csvPath = join(APP_DIR, 'data-science', 'output', 'task_analytics_dataset.csv');
-      if (!existsSync(csvPath)) return send(res, 503, { error: 'Analytics dataset is not installed yet.' });
+      // The row-level academic dataset is intentionally excluded from source control.
+      // Keep the dashboard usable on clean deployments and explain how to populate it.
+      if (!existsSync(csvPath)) {
+        return send(res, 200, {
+          role,
+          tasks: [],
+          notice: 'No task dataset is installed on this deployment. Export the approved task history and run data-science/pipeline.py to populate the analytics dataset. No synthetic rows are shown.'
+        });
+      }
       const csv = await readFile(csvPath, 'utf8');
       const [header, ...lines] = csv.trim().split(/\\r?\\n/);
       const keys = header.split(',');

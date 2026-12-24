@@ -6,9 +6,7 @@
       "partially completed": 5,
       "failed": 4
     },
-    "missing_created_at": 0,
-    "median_description_words": 0,
-    "median_assignments": 0
+    "missing_created_at": 0
   },
   "model_evaluation": {
     "trained": true,

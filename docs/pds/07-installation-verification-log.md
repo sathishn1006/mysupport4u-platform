@@ -8,11 +8,11 @@
 
 | Check | Result | Evidence / notes |
 |---|---|---|
-| Local data-science unit tests | PASS | `python -m pytest -q /mnt/data/mysupport4u_pds_work/tests` — 3 passed. |
+| Local data-science unit tests | PASS | `python -m pytest -q /mnt/data/mysupport4u_pds_work/tests` — 3 passed (current workspace). |
 | Repository installation scripts reviewed | REVIEWED | `setup.sh`, `run.sh`, `setup.bat`, and `run.bat` were inspected. They have not yet been executed on a clean Windows/macOS/Linux machine. |
 | Docker Compose persistence configuration | CORRECTED | Set `DATA_DIR=/app/local-data` and `PYTHON_EXECUTABLE=/opt/pds-venv/bin/python`; mounted output directory remains persistent. |
 | Aggregate report fields | CORRECTED | Removed unsupported zero-valued median fields from the committed aggregate report. |
-| Node PDS auth and route tests | CI EVIDENCE EXISTS | A prior GitHub Actions run passed. This does not certify later changes or a full browser test. |
+| Node PDS authentication tests | PASS | Latest GitHub Actions run 51509788659 completed successfully on commit `f87cf974d7267fe50c69c480f869de468381be29`. |
 | Full local application startup | NOT VERIFIED | Must be run from the final extracted ZIP. |
 | Admin and Analyst browser login | NOT VERIFIED | Must test both roles and unauthorised access in a browser. |
 | Prediction endpoint end-to-end | NOT VERIFIED | Requires local model artefact and running Node/Python integration. |
@@ -20,7 +20,7 @@
 | Clean-machine installation | NOT VERIFIED | Requires a separate computer or fresh virtual machine and screenshots. |
 | Hosted PDS deployment | NOT COMPLETED | Academic branch has not been merged or deployed. |
 
-## Corrective changes
+## Latest test evidence (24 December 2026)\n\n- Local work-package test run: `3 passed` using the current workspace Python environment.\n- GitHub Actions run [51509788659](https://github.com/sathishn1006/mysupport4u-platform/actions/runs/51509788659): successful. The job completed Node PDS authentication tests, installed the pinned Python dependencies, and completed the Python prediction/pipeline tests.\n- Docker CLI is not installed in the current execution environment, so an image build and container startup could not be performed here.\n- Node.js 22.16.0 and Python 3.13.5 are available locally; the GitHub workflow tests with Node.js 20 and Python 3.11.\n\n## Corrective changes
 
 ### Docker data persistence
 

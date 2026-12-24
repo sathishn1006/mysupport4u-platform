@@ -1101,6 +1101,41 @@ async function handle(req, res) {
     }
   }
 
+  // Download the actual output saved for a user-submitted task. The durable
+  // Google Sheets snapshot retains consolidatedOutput and each specialist output.
+  if (req.method === 'GET' && url.pathname.startsWith('/api/tasks/') && url.pathname.endsWith('/download')) {
+    const taskId = decodeURIComponent(url.pathname.slice('/api/tasks/'.length, -'/download'.length));
+    let task = (await appTasks()).find(item => String(item.id) === taskId);
+    if (!task) task = (await listTaskRecords()).find(item => String(item.id) === taskId) || null;
+    if (!task) return send(res, 404, { error: 'Saved task output was not found.' });
+
+    const employeeSlug = String(url.searchParams.get('employee') || '').trim();
+    let content = '';
+    let suffix = 'project-manager-report';
+    if (employeeSlug) {
+      const contribution = (task.specialistResults || []).find(item => item.employeeSlug === employeeSlug);
+      if (!contribution || !String(contribution.output || contribution.rawOutput || '').trim()) {
+        return send(res, 404, { error: 'No saved output is available for this employee.' });
+      }
+      content = String(contribution.output || contribution.rawOutput);
+      suffix = String(contribution.employeeSlug || employeeSlug).replace(/[^a-z0-9-]/gi, '-');
+      content = '# ' + String(contribution.employeeName || 'Employee contribution') + '\\n\\n' + content;
+    } else {
+      content = String(task.consolidatedOutput || task.output || '').trim();
+      if (!content) return send(res, 404, { error: 'This task has no saved consolidated report. Individual employee outputs may still be available.' });
+    }
+    const safeId = taskId.replace(/[^a-z0-9-]/gi, '').slice(0, 40) || 'task';
+    const filename = 'mysupport4u-' + safeId + '-' + suffix + '.md';
+    res.writeHead(200, {
+      'Content-Type': 'text/markdown; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="' + filename + '"',
+      'Content-Length': Buffer.byteLength(content, 'utf8'),
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    return res.end(content);
+  }
+
   if (
     req.method === 'GET' &&
     url.pathname.startsWith('/api/reports/')

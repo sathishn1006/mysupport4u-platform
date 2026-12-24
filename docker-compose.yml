@@ -1,0 +1,12 @@
+services:
+  mysupport4u-pds:
+    build: .
+    container_name: mysupport4u-pds
+    env_file:
+      - .env
+    ports:
+      - "4173:4173"
+    volumes:
+      - ./local-data:/app/local-data
+      - ./agency-workspace/marketing-agency-dashboard/data-science/output:/app/agency-workspace/marketing-agency-dashboard/data-science/output
+    restart: unless-stopped

@@ -20,7 +20,7 @@ Use this checklist while recording the actual application. Do not use mock scree
 5. Configure local credentials using a private `.env` file; never show secret values in screenshots.
 6. Add the permission-cleared dataset to the documented location.
 7. Run the pipeline from the documented command.
-8. Execute notebooks 01–06 from top to bottom and save outputs.
+8. Execute notebooks 01-06 from top to bottom and save outputs.
 9. Run Python and Node tests; capture complete test output and exit code.
 10. Start the application and verify Admin and Analyst access locally.
 11. Compare local metrics with the report; explain any differences caused by dataset versioning.

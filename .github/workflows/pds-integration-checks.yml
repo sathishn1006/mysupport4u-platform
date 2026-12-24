@@ -28,3 +28,23 @@ jobs:
         run: python -m pip install -r agency-workspace/marketing-agency-dashboard/data-science/requirements.txt
       - name: Run prediction and pipeline tests
         run: python -m pytest -q agency-workspace/marketing-agency-dashboard/data-science/tests
+      - name: Build privacy-filtered academic source archive
+        if: success()
+        run: |
+          zip -r /tmp/MySupport4U_PDS_Academic_Source.zip . \
+            -x ".git/*" "*/.git/*" ".env" "*/.env" "*.env" \
+               "local-data/*" "*/local-data/*" \
+               "agency-workspace/marketing-agency-dashboard/data-science/output/*.joblib" \
+               "agency-workspace/marketing-agency-dashboard/data-science/output/*dataset*.csv" \
+               "agency-workspace/marketing-agency-dashboard/data-science/output/*records*.csv" \
+               "agency-workspace/marketing-agency-dashboard/data-science/output/engineered_features.csv" \
+               "agency-workspace/marketing-agency-dashboard/data-science/output/cleaned_task_records.csv" \
+               "agency-workspace/marketing-agency-dashboard/data-science/output/task_analytics_dataset.csv"
+      - name: Upload academic source archive
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysupport4u-pds-academic-source
+          path: /tmp/MySupport4U_PDS_Academic_Source.zip
+          if-no-files-found: error
+          retention-days: 7

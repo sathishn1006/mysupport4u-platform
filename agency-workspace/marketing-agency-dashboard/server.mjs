@@ -1195,7 +1195,7 @@ async function handle(req, res) {
   // PDS analytics endpoints: separate Admin and Analyst credentials.
   if (url.pathname.startsWith('/api/pds/')) {
     const role = pdsRoleForRequest(req);
-    if (!role) return send(res, 401, { error: 'PDS credentials required.' });
+    if (!role) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="MySupport4U PDS Analytics", charset="UTF-8"', 'Cache-Control': 'no-store' }); return res.end('PDS credentials required.'); }
     if (url.pathname === '/api/pds/summary' && req.method === 'GET') {
       const reportPath = join(APP_DIR, 'data-science', 'output', 'analysis_report.json');
       if (!existsSync(reportPath)) return send(res, 503, { error: 'Analytics report is not installed yet.' });

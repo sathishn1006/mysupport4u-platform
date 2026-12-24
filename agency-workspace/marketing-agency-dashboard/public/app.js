@@ -627,10 +627,10 @@ function renderReports() {
               <h3>${esc(t.title || t.description || 'Task result')}</h3>
               <p>${statusPill(t.status)} · ${esc(fmtDate(t.updatedAt || t.finishedAt || t.createdAt))} · ${employees.length} employee outputs saved</p>
               <div class="report-actions">
-                ${hasMain ? `<a class="secondary" href="${reportUrl}">Download consolidated report</a>` : '<span class="muted">Consolidated report not saved</span>'}
+                ${hasMain ? `<a class="secondary" href="${reportUrl}">Download consolidated PDF</a>` : '<span class="muted">Consolidated report not saved</span>'}
                 <button class="text-button" data-task="${esc(t.id)}">View task details</button>
               </div>
-              ${employees.length ? `<details class="employee-downloads"><summary>Download individual employee outputs (${employees.length})</summary><div class="employee-download-list">${employees.map(r => `<a href="${reportUrl}?employee=${encodeURIComponent(r.employeeSlug)}">${esc(r.employeeName || r.employeeSlug)} — Download</a>`).join('')}</div></details>` : '<p class="muted">No individual employee outputs are available in this saved record.</p>'}
+              ${employees.length ? `<details class="employee-downloads"><summary>Download employee PDFs (${employees.length})</summary><div class="employee-download-list">${employees.map(r => `<a href="${reportUrl}?employee=${encodeURIComponent(r.employeeSlug)}">${esc(r.employeeName || r.employeeSlug)} — Download PDF</a>`).join('')}</div></details>` : '<p class="muted">No individual employee outputs are available in this saved record.</p>'}
             </div>
           </article>
         `;

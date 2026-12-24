@@ -279,7 +279,7 @@ function safeError(error) {
 function installDailyEmailTrigger() {
   var props = PropertiesService.getScriptProperties();
   var recipient = String(props.getProperty('BOSS_EMAIL') || '').trim();
-  if (!recipient || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)) {
+  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
     throw new Error('Set a valid BOSS_EMAIL in Script Properties first.');
   }
   ScriptApp.getProjectTriggers().forEach(function(trigger) {

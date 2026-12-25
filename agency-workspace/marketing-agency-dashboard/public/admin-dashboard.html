@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>MySupport4U | Admin Control Center</title><link rel="stylesheet" href="/admin-dashboard.css"></head>
+<body>
+<header><a class="brand" href="/">MySupport4U <span>Admin Control Center</span></a><nav class="switcher"><a href="/">Working Dashboard</a><a class="active" href="/admin-dashboard.html">Admin Dashboard</a><a href="/pds-dashboard.html">Analytics Dashboard</a></nav><span id="admin-role">Admin access</span></header>
+<main><section class="hero"><div><p class="eyebrow">SYSTEM ADMINISTRATION</p><h1>Admin Control Center</h1><p>Monitor the agency platform, access configuration, integrations, employees and task operations.</p></div><button id="refresh" class="primary">Refresh system</button></section>
+<div id="message" class="message" role="status">Loading protected admin data…</div>
+<section id="metrics" class="metrics"></section>
+<section class="grid">
+<article class="panel"><div class="panel-title"><div><h2>System health</h2><p>Runtime and storage configuration</p></div><span id="health-status" class="status">Checking</span></div><div id="system-details" class="detail-grid"></div></article>
+<article class="panel"><div class="panel-title"><div><h2>Access control</h2><p>Credential configuration status only. Passwords are never displayed.</p></div></div><div id="access-details" class="rows"></div></article>
+<article class="panel"><div class="panel-title"><div><h2>Integrations</h2><p>Live connection and reporting status</p></div><button id="check-integrations" class="secondary">Check Google Sheets</button></div><div id="integration-details" class="rows"></div></article>
+<article class="panel"><div class="panel-title"><div><h2>AI employee operations</h2><p>Configured roles versus installed workspaces and run history</p></div></div><div class="table-wrap"><table><thead><tr><th>Employee</th><th>Configuration</th><th>Workspace</th><th>Runs</th><th>Failed</th></tr></thead><tbody id="employees"></tbody></table></div></article>
+</section>
+<section class="panel"><div class="panel-title"><div><h2>Task operations</h2><p>Review live task status and resolve failed or approval-pending tasks.</p></div><a class="download" href="/api/reports/export.csv">Export task ledger CSV</a></div><div class="filters"><input id="task-filter" placeholder="Filter by task, employee or status"><select id="status-filter"><option value="">All statuses</option><option>Pending</option><option>Running</option><option>Completed</option><option>Blocked</option><option>Failed</option><option>Partially completed</option></select></div><div class="table-wrap"><table><thead><tr><th>Task</th><th>Assigned employee(s)</th><th>Status</th><th>Priority</th><th>Updated</th><th>Admin action</th></tr></thead><tbody id="tasks"></tbody></table></div></section>
+<footer>MySupport4U · Admin access is separate from the Boss working dashboard and Analytics dashboard.</footer></main><script src="/admin-dashboard.js" defer></script></body></html>

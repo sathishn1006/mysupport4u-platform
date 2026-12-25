@@ -12,6 +12,7 @@ import {
   createTaskRecord,
   googleSheetsStatus,
   updateTaskRecord,
+  deleteTaskRecord,
   listTaskRecords
 } from './integrations/google-sheets.mjs';
 import {
@@ -153,7 +154,7 @@ async function appTasks() {
   const snapshots = await readJsonl(TASKS);
   const latest = new Map();
   for (const task of snapshots) latest.set(task.id, normalizeTaskLifecycle(task));
-  return [...latest.values()];
+  return [...latest.values()].filter(task => !task.deleted);
 }
 
 async function chatHistory() {
@@ -161,6 +162,22 @@ async function chatHistory() {
 }
 async function saveChatMessage(message) {
   await appendFile(CHAT_HISTORY, JSON.stringify(message) + '\n', 'utf8');
+}
+
+async function deleteAdminTask(taskId) {
+  const id = String(taskId || '');
+  if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Task ID is missing or invalid.');
+  const task = (await appTasks()).find(item => item.id === id);
+  const ledger = await listTaskRecords();
+  const ledgerTask = ledger.find(item => String(item.id || item.taskId || '') === id);
+  if (!task && !ledgerTask) throw new Error('Task was not found. It may already have been deleted.');
+  const status = String((task || ledgerTask).status || (task || ledgerTask).executionStatus || '');
+  if (['Running', 'In Progress'].includes(status)) {
+    throw new Error('A running task cannot be deleted. Stop or finish it first.');
+  }
+  if (ledgerTask) await deleteTaskRecord(id);
+  await appendFile(TASKS, JSON.stringify({ id, deleted: true, deletedAt: new Date().toISOString(), status: 'Deleted' }) + '\\n', 'utf8');
+  return { id, deleted: true };
 }
 function answerFromLedger(question, tasks, employees) {
   const q = String(question || '').toLowerCase();
@@ -1243,6 +1260,10 @@ async function handle(req, res) {
     }
     if (url.pathname === '/api/admin/tasks/approve' && req.method === 'POST') {
       try { const input = await bodyJson(req); const task = await approveTask(String(input.taskId || ''), 'System Admin'); return send(res, 200, { ok: true, task: { id: task.id, status: task.status, approval: task.approval } }); }
+      catch (error) { return send(res, 400, { error: error.message }); }
+    }
+    if (url.pathname === '/api/admin/tasks/delete' && req.method === 'POST') {
+      try { const input = await bodyJson(req); const result = await deleteAdminTask(String(input.taskId || '')); return send(res, 200, { ok: true, task: result }); }
       catch (error) { return send(res, 400, { error: error.message }); }
     }
     return send(res, 404, { error: 'Admin endpoint not found.' });

@@ -1267,7 +1267,10 @@ async function handle(req, res) {
             priority: String(task.priority || task.taskSnapshot?.priority || 'Not recorded'),
             description_words: description.trim() ? description.trim().split(/\s+/).length : 0,
             assignment_count: assignments.length,
-            employee_count: new Set(assignments.map(a => String(a.employeeSlug || a.employeeName || '')).filter(Boolean)).size
+            employee_count: new Set(assignments.map(a => String(a.employeeSlug || a.employeeName || '')).filter(Boolean)).size,
+            employee_names: [...new Set(assignments.map(a => String(a.employeeName || a.employeeSlug || '')).filter(Boolean))],
+            updated_at: String(task.updatedAt || task.completedAt || task.finishedAt || ''),
+            title: String(task.title || task.description || task.taskPerformed || 'Untitled task')
           });
         }
         const liveTasks = [...latest.values()].slice(0, 250);

@@ -484,14 +484,16 @@ function send(
   res,
   status,
   body,
-  type = 'application/json; charset=utf-8'
+  type = 'application/json; charset=utf-8',
+  securityOverrides = {}
 ) {
   res.writeHead(status, {
     'Content-Type': type,
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': "default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'"
+    'Content-Security-Policy': "default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
+    ...securityOverrides
   });
 
   res.end(
@@ -1636,11 +1638,19 @@ async function handle(req, res) {
       const filePath = join(PUBLIC, path.slice(1));
       const body = await text(filePath);
 
+      const embeddedDashboardPage = [
+        '/admin-dashboard.html',
+        '/pds-dashboard.html'
+      ].includes(path);
       return send(
         res,
         200,
         body,
-        mime[extname(path)] || 'application/octet-stream'
+        mime[extname(path)] || 'application/octet-stream',
+        embeddedDashboardPage ? {
+          'X-Frame-Options': 'SAMEORIGIN',
+          'Content-Security-Policy': "default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'self'"
+        } : {}
       );
     } catch {
       return send(res, 404, 'Not found', 'text/plain; charset=utf-8');

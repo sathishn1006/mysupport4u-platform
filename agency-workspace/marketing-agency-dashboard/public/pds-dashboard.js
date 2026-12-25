@@ -16,6 +16,23 @@ function csvDownload(filename,rows){
  const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);
 }
+function renderOperationalAnalytics(){
+ const total=taskRows.length;
+ const norm=s=>String(s||'').trim().toLowerCase();
+ const completed=taskRows.filter(t=>norm(t.status)==='completed').length;
+ const running=taskRows.filter(t=>['running','in progress'].includes(norm(t.status))).length;
+ const attention=taskRows.filter(t=>['failed','blocked','partially completed','awaiting approval','awaiting clarification'].includes(norm(t.status))).length;
+ const rate=total?((completed/total)*100).toFixed(1)+'%':'—';
+ $('operational-kpis').innerHTML=metric('Tasks recorded',total)+metric('Completed',completed)+metric('In progress',running)+metric('Needs attention',attention)+metric('Recorded completion rate',rate);
+ const employeeCounts=new Map();
+ for(const task of taskRows)for(const name of (task.employee_names||[])){employeeCounts.set(name,(employeeCounts.get(name)||0)+1)}
+ const employeeRows=[...employeeCounts.entries()].sort((a,b)=>b[1]-a[1]);
+ $('employee-workload').innerHTML=employeeRows.length?employeeRows.map(([name,count])=>'<div class="model"><strong>'+esc(name)+'</strong><span>'+count+' assigned task records</span><div class="bar-track"><span class="bar-fill" style="width:'+Math.max(3,Math.round(count/Math.max(...employeeRows.map(x=>x[1]))*100))+'%"></span></div></div>').join(''):'<p>No employee assignments are recorded in the live ledger.</p>';
+ const statuses=new Map();for(const task of taskRows){const key=String(task.status||'Not recorded');statuses.set(key,(statuses.get(key)||0)+1)}
+ const statusRows=[...statuses.entries()].sort((a,b)=>b[1]-a[1]);
+ $('status-distribution').innerHTML=statusRows.length?statusRows.map(([name,count])=>'<div class="model"><strong>'+esc(name)+'</strong><span>'+count+' tasks · '+(total?(count/total*100).toFixed(1):'0.0')+'%</span></div>').join(''):'<p>No task statuses are recorded.</p>';
+ $('operational-note').textContent='Source: '+(total?'live Google Sheets task ledger':'Google Sheets task ledger (no records returned)')+'. Employee workload counts task assignments; one task assigned to multiple employees is counted once for each assigned employee. Completion rate = completed task records ÷ all returned task records.';
+}
 function loadHistory(){try{return JSON.parse(localStorage.getItem('pdsPredictionHistory')||'[]').slice(0,50)}catch{return []}}
 function saveHistory(item){const rows=[item,...loadHistory()].slice(0,50);localStorage.setItem('pdsPredictionHistory',JSON.stringify(rows));renderHistory()}
 function renderHistory(){
@@ -43,7 +60,7 @@ async function init(){
   $('dataset-quality').innerHTML='<div class="quality-grid">'+metric('Labelled tasks',m.labelled_tasks??0)+metric('Training / test classes','Success '+(m.class_counts?.['1']??0)+' · Other '+(m.class_counts?.['0']??0))+metric('Missing creation dates',d.missing_created_at??'—')+metric('Held-out test rows',m.test_rows??'—')+'</div>';
   renderModels(m);
   const taskResult=await get('/api/pds/tasks');taskRows=Array.isArray(taskResult.tasks)?taskResult.tasks:[];
-  const liveMedian=taskResult.live_summary?.median_description_words;
+  const liveMedian=taskResult.live_summary?.median_description_words;\n  renderOperationalAnalytics();
   $('metrics').innerHTML=metric('Unique tasks',d.total_unique_tasks??'—')+metric('Completed',counts.completed??0)+metric('Unsuccessful',unsuccessful)+metric('Median description words (live ledger)',liveMedian??'Not available');
   $('task-count').textContent=(taskResult.live_summary?.task_count??taskRows.length)+' live Google Sheets records · separate from the 39-record model dataset';
   renderTasks();

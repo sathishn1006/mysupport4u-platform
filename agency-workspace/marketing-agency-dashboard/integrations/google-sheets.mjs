@@ -148,3 +148,14 @@ export async function updateTaskRecord(task) {
     return result;
   } catch (error) { health = { status: 'Unavailable', detail: error.message }; throw error; }
 }
+
+export async function deleteTaskRecord(taskId) {
+  const id = String(taskId || '');
+  if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Task ID is missing or invalid.');
+  try {
+    const result = await request('delete', { id, taskId: id });
+    taskHistoryCache = { fetchedAt: 0, tasks: null };
+    health = { status: 'Connected', detail: 'Task record deleted from the Google Sheets ledger.' };
+    return result;
+  } catch (error) { health = { status: 'Unavailable', detail: error.message }; throw error; }
+}

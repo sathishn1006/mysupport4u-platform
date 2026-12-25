@@ -814,7 +814,9 @@ function render() {
   renderMonitor();
   renderReports();
   renderManager();
-  renderChat();
+  // Preserve the Boss Chat DOM between background state refreshes.
+  // Rebuilding this view every polling cycle erased the visible conversation.
+  if (!byId('boss-chat-form')) renderChat();
   renderIntegrations();
 }
 

@@ -1116,8 +1116,16 @@ async function retryFailedTask(taskId) {
 
 async function approveTask(taskId, approvedBy) {
   if (!taskId) throw new Error('Task ID is required.');
-  const task = (await appTasks()).find(item => item.id === taskId);
-  if (!task) throw new Error('Task not found.');
+  let task = (await appTasks()).find(item => item.id === taskId);
+  // Recover durable task snapshots after an ephemeral Render restart.
+  if (!task) {
+    const ledgerTask = (await listTaskRecords()).find(item => String(item.id) === String(taskId));
+    if (ledgerTask && Array.isArray(ledgerTask.assignments)) {
+      task = normalizeTaskLifecycle(ledgerTask);
+      await persist(task);
+    }
+  }
+  if (!task) throw new Error('Task not found in local storage or Google Sheets.');
   recordTaskApproval(task, { approvedBy });
   await persist(task);
   return task;

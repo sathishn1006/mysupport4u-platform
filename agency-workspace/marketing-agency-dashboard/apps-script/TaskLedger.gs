@@ -18,8 +18,24 @@ function doPost(e) {
     var operation = String(input.operation || '');
     if (operation === 'validate') return validateLedger(properties);
     if (operation === 'list') return listRecords(properties);
-    if (operation !== 'create' && operation !== 'update') {
+    if (operation !== 'create' && operation !== 'update' && operation !== 'delete') {
       return jsonResponse({ ok: false, error: 'Unsupported operation.' });
+    }
+    if (operation === 'delete') {
+      var deleteId = String(input.taskId || '');
+      if (!/^[a-f0-9-]{36}$/i.test(deleteId)) throw new Error('Task ID is missing or invalid.');
+      var deleteLock = LockService.getScriptLock();
+      deleteLock.waitLock(10000);
+      try {
+        var deleteSheet = openLedger(properties);
+        ensureTaskIdColumn(deleteSheet);
+        var deleteRow = findTaskRow(deleteSheet, deleteId);
+        if (!deleteRow) throw new Error('Task was not found in the Google Sheets ledger.');
+        deleteSheet.deleteRow(deleteRow);
+        return jsonResponse({ ok: true, detail: 'Task row permanently deleted from the Task Ledger.' });
+      } finally {
+        deleteLock.releaseLock();
+      }
     }
 
     validateTask(input, operation);

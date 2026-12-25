@@ -18,13 +18,15 @@
       <a class="nav-item" href="#manager" data-view="manager"><span>☷</span>Project manager</a>
       <a class="nav-item" href="#chat" data-view="chat"><span>✉</span>Boss chat</a>
       <a class="nav-item" href="#integrations" data-view="integrations"><span>⛓</span>Settings</a>
-      <div class="nav-label nav-label-spaced">DATA & ANALYTICS</div>
-      <a class="nav-item nav-external" href="/pds-dashboard.html"><span>▥</span>Data Science dashboard <i>↗</i></a>
+      <div class="nav-label nav-label-spaced">DASHBOARD ACCESS</div>
+      <button class="nav-item dashboard-mode" type="button" data-dashboard-mode="working"><span>▦</span>Working dashboard</button>
+      <button class="nav-item dashboard-mode" type="button" data-dashboard-mode="admin"><span>⚙</span>Admin dashboard</button>
+      <button class="nav-item dashboard-mode" type="button" data-dashboard-mode="analytics"><span>▥</span>Analytics dashboard</button>
     </nav>
     <div class="sidebar-bottom"><div class="local-indicator"><span></span>Cloud workspace</div><small>Task history is saved in Google Sheets</small></div>
   </aside>
   <main class="main">
-    <header class="topbar"><div class="mobile-brand">MySupport4U <span>Agency</span></div><div class="breadcrumb">Workspace <b>/</b> <strong id="crumb">Dashboard</strong></div><div class="top-actions"><span class="local-pill"><span></span>Cloud</span><button id="refresh" class="icon-button" title="Refresh live project data" aria-label="Refresh">⟳</button><span class="avatar">MS</span></div></header>
+    <header class="topbar"><div class="mobile-brand">MySupport4U <span>Agency</span></div><div class="breadcrumb">Workspace <b>/</b> <strong id="crumb">Dashboard</strong></div><div class="top-actions"><label class="dashboard-picker-label" for="dashboard-picker">Dashboard</label><select id="dashboard-picker" class="dashboard-picker" aria-label="Select dashboard"><option value="working">Working Dashboard</option><option value="admin">Admin Dashboard</option><option value="analytics">Analytics Dashboard</option></select><span class="local-pill"><span></span>Cloud</span><button id="refresh" class="icon-button" title="Refresh live project data" aria-label="Refresh">⟳</button><span class="avatar">MS</span></div></header>
     <div id="banner" class="banner hidden"></div>
     <section id="view-dashboard" class="view"></section>
     <section id="view-employees" class="view hidden"></section>
@@ -34,9 +36,10 @@
     <section id="view-manager" class="view hidden"></section>
     <section id="view-chat" class="view hidden"></section>
     <section id="view-integrations" class="view hidden"></section>
+    <section id="embedded-dashboard" class="embedded-dashboard hidden" aria-live="polite"><iframe id="dashboard-frame" title="Selected MySupport4U dashboard" loading="lazy"></iframe></section>
     <footer>Live project data <span id="last-updated">Loading</span><span class="footer-dot">•</span>Read only except tasks submitted from Assign Tasks</footer>
   </main>
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><button id="close-modal" class="close">×</button><div id="modal-content"></div></div></div>
-  <script src="/app.js" defer></script>
+  <script src="/app.js" defer></script><script src="/dashboard-switcher.js" defer></script>
 </body>
 </html>

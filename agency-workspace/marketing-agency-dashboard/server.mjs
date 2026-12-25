@@ -1116,8 +1116,16 @@ async function retryFailedTask(taskId) {
 
 async function approveTask(taskId, approvedBy) {
   if (!taskId) throw new Error('Task ID is required.');
-  const task = (await appTasks()).find(item => item.id === taskId);
-  if (!task) throw new Error('Task not found.');
+  let task = (await appTasks()).find(item => item.id === taskId);
+  // Recover durable task snapshots after an ephemeral Render restart.
+  if (!task) {
+    const ledgerTask = (await listTaskRecords()).find(item => String(item.id) === String(taskId));
+    if (ledgerTask && Array.isArray(ledgerTask.assignments)) {
+      task = normalizeTaskLifecycle(ledgerTask);
+      await persist(task);
+    }
+  }
+  if (!task) throw new Error('Task not found in local storage or Google Sheets.');
   recordTaskApproval(task, { approvedBy });
   await persist(task);
   return task;
@@ -1187,7 +1195,7 @@ function makeTaskPdf(markdown) {
 async function handle(req, res) {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 
-  const isPdsPath = ['/pds-dashboard.html', '/pds-dashboard.css', '/pds-dashboard.js'].includes(url.pathname) || url.pathname.startsWith('/api/pds/');
+  const isPdsPath = ['/pds-dashboard.html', '/pds-dashboard.css', '/pds-dashboard.js', '/admin-dashboard.html', '/admin-dashboard.css', '/admin-dashboard.js'].includes(url.pathname) || url.pathname.startsWith('/api/pds/') || url.pathname.startsWith('/api/admin/');
   const pdsRole = isPdsPath ? pdsRoleForRequest(req) : null;
   // Every PDS page, asset and API route requires a dedicated PDS role.
   // Main-dashboard authentication must never grant access to the PDS area.
@@ -1199,6 +1207,43 @@ async function handle(req, res) {
       'Cache-Control': 'no-store'
     });
     return res.end('Authentication required.');
+  }
+
+  // System administration endpoints: Admin credentials only. Never return secrets.
+  if (url.pathname.startsWith('/api/admin/')) {
+    if (pdsRole !== 'admin') return send(res, 403, { error: 'Admin access required.' });
+    if (url.pathname === '/api/admin/summary' && req.method === 'GET') {
+      const state = await snapshot();
+      const tasks = state.tasks || [];
+      const statuses = tasks.reduce((counts, task) => { const key = String(task.status || 'Unknown'); counts[key] = (counts[key] || 0) + 1; return counts; }, {});
+      const employees = (state.employees || []).map(employee => ({
+        slug: employee.slug, name: employee.name, role: employee.role,
+        dashboardStatus: employee.dashboardStatus, workspaceStatus: employee.workspaceStatus,
+        routineCount: (employee.routines || []).length, runCount: employee.runCount,
+        failedRuns: employee.failedRuns, lastRun: employee.lastRun?.end || employee.lastRun?.start || null
+      }));
+      return send(res, 200, {
+        generatedAt: new Date().toISOString(),
+        system: { node: process.version, uptimeSeconds: Math.floor(process.uptime()), environment: process.env.NODE_ENV || 'production', dataDirectoryConfigured: Boolean(process.env.DATA_DIR), persistentDataDirectory: Boolean(process.env.DATA_DIR) },
+        access: { adminConfigured: Boolean(process.env.PDS_ADMIN_USER && process.env.PDS_ADMIN_PASSWORD), analystConfigured: Boolean(process.env.PDS_ANALYST_USER && process.env.PDS_ANALYST_PASSWORD), bossConfigured: Boolean(process.env.DASHBOARD_PASSWORD), publicAccess: process.env.PUBLIC_ACCESS === 'true' },
+        integrations: { ai: state.integrations.codex, googleSheets: state.integrations.googleSheets, dailyEmail: state.integrations.dailyEmail },
+        agency: state.agency, employees, taskSummary: { total: tasks.length, statuses },
+        recentTasks: tasks.slice(0, 30).map(task => ({ id: task.id, title: task.title || task.description, employee: (task.assignments || []).map(item => item.employeeName).filter(Boolean).join(', ') || task.employeeName || 'Not assigned', status: task.status, priority: task.priority || 'Not recorded', updatedAt: task.updatedAt || task.createdAt || task.timestamp || null, error: task.error || task.finalReviewError || '' }))
+      });
+    }
+    if (url.pathname === '/api/admin/integrations/check' && req.method === 'POST') {
+      try { const result = await checkGoogleSheets(); return send(res, 200, { ok: true, googleSheets: result, dailyEmail: googleSheetsStatus().dailyEmail }); }
+      catch (error) { return send(res, 503, { ok: false, error: error.message, googleSheets: googleSheetsStatus() }); }
+    }
+    if (url.pathname === '/api/admin/tasks/retry' && req.method === 'POST') {
+      try { const input = await bodyJson(req); const task = await retryFailedTask(String(input.taskId || '')); return send(res, 200, { ok: true, task: { id: task.id, status: task.status } }); }
+      catch (error) { return send(res, 400, { error: error.message }); }
+    }
+    if (url.pathname === '/api/admin/tasks/approve' && req.method === 'POST') {
+      try { const input = await bodyJson(req); const task = await approveTask(String(input.taskId || ''), 'System Admin'); return send(res, 200, { ok: true, task: { id: task.id, status: task.status, approval: task.approval } }); }
+      catch (error) { return send(res, 400, { error: error.message }); }
+    }
+    return send(res, 404, { error: 'Admin endpoint not found.' });
   }
 
   // PDS analytics endpoints: separate Admin and Analyst credentials.
@@ -1230,7 +1275,10 @@ async function handle(req, res) {
             priority: String(task.priority || task.taskSnapshot?.priority || 'Not recorded'),
             description_words: description.trim() ? description.trim().split(/\s+/).length : 0,
             assignment_count: assignments.length,
-            employee_count: new Set(assignments.map(a => String(a.employeeSlug || a.employeeName || '')).filter(Boolean)).size
+            employee_count: new Set(assignments.map(a => String(a.employeeSlug || a.employeeName || '')).filter(Boolean)).size,
+            employee_names: [...new Set(assignments.map(a => String(a.employeeName || a.employeeSlug || '')).filter(Boolean))],
+            updated_at: String(task.updatedAt || task.completedAt || task.finishedAt || ''),
+            title: String(task.title || task.description || task.taskPerformed || 'Untitled task')
           });
         }
         const liveTasks = [...latest.values()].slice(0, 250);

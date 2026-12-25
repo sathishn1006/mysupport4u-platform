@@ -60,7 +60,8 @@ async function init(){
   $('dataset-quality').innerHTML='<div class="quality-grid">'+metric('Labelled tasks',m.labelled_tasks??0)+metric('Training / test classes','Success '+(m.class_counts?.['1']??0)+' · Other '+(m.class_counts?.['0']??0))+metric('Missing creation dates',d.missing_created_at??'—')+metric('Held-out test rows',m.test_rows??'—')+'</div>';
   renderModels(m);
   const taskResult=await get('/api/pds/tasks');taskRows=Array.isArray(taskResult.tasks)?taskResult.tasks:[];
-  const liveMedian=taskResult.live_summary?.median_description_words;\n  renderOperationalAnalytics();
+  const liveMedian=taskResult.live_summary?.median_description_words;
+  renderOperationalAnalytics();
   $('metrics').innerHTML=metric('Unique tasks',d.total_unique_tasks??'—')+metric('Completed',counts.completed??0)+metric('Unsuccessful',unsuccessful)+metric('Median description words (live ledger)',liveMedian??'Not available');
   $('task-count').textContent=(taskResult.live_summary?.task_count??taskRows.length)+' live Google Sheets records · separate from the 39-record model dataset';
   renderTasks();
